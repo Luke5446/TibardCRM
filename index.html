@@ -9,6 +9,8 @@
 <title>Tibard Sales Pipeline</title>
 <!-- Changelog: 2026-11-09 — fix search boxes losing focus after each character (rep pipeline + directory). -->
 <!-- Changelog: 2026-11-09 — Sage spend import accepts Excel (.xlsx) as well as CSV. -->
+<!-- Changelog: 2026-11-30 — One company, many contacts and enquiries: each opportunity can be linked to a contact and tagged Existing account / New business; company view groups a rep's enquiries by company; Edit company can merge a duplicate company into another; KPI tiles and a team card show existing-account enquiries (value, count, win rate) alongside the totals. -->
+<!-- Changelog: 2026-11-30 — PIN sheet says when this device isn't connected to the shared data (PINs set elsewhere can't match); config saves that hit a conflict now merge user records instead of overwriting the newer remote copy. -->
 <!-- Changelog: 2026-11-23 — any unlocked user can change their own PIN (user chip → "PIN"); current PIN is checked first. -->
 <!-- Changelog: 2026-11-24 — "Last updated" (card age, sort, stale checks, Sales Board last touch) is now the latest of any edit, stage change or timeline entry; Edit deal stage and next-action changes are logged on the timeline (old action kept) and count as activity. -->
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231F3864'/%3E%3Ctext x='16' y='22' font-size='17' font-family='Arial' font-weight='700' text-anchor='middle' fill='%23C9A24B'%3ET%3C/text%3E%3C/svg%3E">
@@ -92,6 +94,14 @@ main{max-width:1180px;margin:0 auto;padding:14px 14px calc(80px + var(--sab))}
 .opp{background:#fff;border:1px solid var(--line);border-radius:10px;padding:11px 13px;cursor:pointer;box-shadow:0 1px 2px rgba(20,30,50,.05);display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:start}
 .opp:hover{border-color:var(--steel)}
 .opp .co{font-weight:700;font-size:15px;color:var(--navy)}
+.opp .co .ttl{font-weight:400;color:var(--mut);font-size:13px}
+.kind{display:inline-block;font-size:10px;font-weight:700;padding:1px 7px;border-radius:9px;background:#dff3f3;color:#0e6b73;vertical-align:middle;white-space:nowrap}
+.kind.new{background:#eef1f6;color:#6b7686}
+.cogrp{margin-bottom:14px}
+.cohd{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;padding:6px 2px;border-bottom:2px solid var(--line);margin-bottom:8px}
+.cohd b{font-size:15px;color:var(--navy)}
+.cohd .sum{margin-left:auto;font-size:12px;color:var(--mut);white-space:nowrap}
+.cohd .cs{font-size:12px;color:var(--mut);flex-basis:100%}
 .opp .meta{font-size:12px;color:var(--mut);grid-column:1/-1;display:flex;gap:10px;flex-wrap:wrap}
 .opp .val{text-align:right;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 .opp .val small{display:block;font-weight:400;color:var(--mut);font-size:11px}
@@ -368,6 +378,26 @@ function mergeRep(local, remote){
   return local;
 }
 
+/* Why: mergeRep only knows rep files. A config conflict used to retry with the whole stale local config, which could silently
+   undo a PIN another device had just changed. Start from the remote copy and re-apply only what changed on this device. */
+function mergeConfig(local, remote, base){
+  base = base || {};
+  var out = JSON.parse(JSON.stringify(remote)), bu = {}, ru = {};
+  (base.users || []).forEach(function(u){ bu[u.key] = JSON.stringify(u); });
+  out.users = out.users || [];
+  out.users.forEach(function(u, i){ ru[u.key] = i; });
+  (local.users || []).forEach(function(u){
+    var changed = !bu[u.key] || bu[u.key] !== JSON.stringify(u);
+    if (!changed) return;
+    if (u.key in ru) out.users[ru[u.key]] = u; else { ru[u.key] = out.users.length; out.users.push(u); }
+  });
+  var localKeys = {}; (local.users || []).forEach(function(u){ localKeys[u.key] = 1; });
+  out.users = out.users.filter(function(u){ return localKeys[u.key] || !bu[u.key]; });
+  Object.keys(local).forEach(function(k){ if (k === 'users' || k === 'updatedAt') return; var lv = JSON.stringify(local[k]); if (lv !== JSON.stringify(base[k])) out[k] = local[k]; });
+  Object.keys(local).forEach(function(k){ delete local[k]; });
+  Object.assign(local, out);
+  return local;
+}
 function pathFor(key){ if (key === 'sage') return S.cfg.sagePath || DEFAULTS.SAGE_PATH; if (key === 'config') return DEFAULTS.CONFIG_PATH; var u = userByKey(key); return u && u.file; }
 function objFor(key){ if (key === 'sage') return S.sage; if (key === 'config') return S.cfg; return S.data[key]; }
 
@@ -379,12 +409,12 @@ function save(key, msg){
     var attempt = function(n){
       return writeFile(path, objFor(key), msg).catch(function(e){
         if (e.conflict && n < 3) {
-          return GH.get(path).then(function(r){ if (!r.missing) { S.shas[path] = r.sha; mergeRep(objFor(key), r.json); } return attempt(n + 1); });
+          return GH.get(path).then(function(r){ if (!r.missing) { S.shas[path] = r.sha; if (key === 'config') mergeConfig(objFor(key), r.json, S.cfgBase); else mergeRep(objFor(key), r.json); } return attempt(n + 1); });
         }
         throw e;
       });
     };
-    return attempt(0).then(function(){ setSync(S.mode === 'github' ? 'ok' : 'local', S.mode === 'github' ? 'saved ' + new Date().toTimeString().slice(0, 5) : 'local only'); toast('Saved'); })
+    return attempt(0).then(function(){ if (key === 'config') S.cfgBase = JSON.parse(JSON.stringify(S.cfg)); setSync(S.mode === 'github' ? 'ok' : 'local', S.mode === 'github' ? 'saved ' + new Date().toTimeString().slice(0, 5) : 'local only'); toast('Saved'); })
       .catch(function(e){ setSync('err', 'save failed'); S.error = e.message; render(); alert('Save failed: ' + e.message); });
   });
   return saveQ;
@@ -395,6 +425,7 @@ function loadAll(){
   setSync(S.mode === 'github' ? 'busy' : 'local', S.mode === 'github' ? 'loading…' : 'local only');
   return readFile(DEFAULTS.CONFIG_PATH, null).then(function(cfg){
     S.cfg = cfg || JSON.parse(JSON.stringify(DEFAULT_CONFIG));
+    S.cfgBase = JSON.parse(JSON.stringify(S.cfg));
     if (!cfg && S.mode === 'local') { LS.set('file.' + DEFAULTS.CONFIG_PATH, JSON.stringify(S.cfg)); }
     var reads = repUsers().map(function(u){
       return readFile(u.file, null).then(function(d){
@@ -434,13 +465,23 @@ function actsOf(rep, oppId){ return rep.activities.filter(function(a){ return a.
 function isOpen(o){ return ['Won', 'Lost'].indexOf(o.stage) < 0; }
 function isActive(o){ return ['Won', 'Lost', 'On hold'].indexOf(o.stage) < 0; }
 function weighted(o){ return (o.annualValue || 0) * ((o.probability || 0) / 100); }
+/* Enquiry type per opportunity. Older records have no o.kind, so it is taken from the company type (stored field acc.type is unchanged). */
+var KINDS = ['Existing account', 'New business'];
+function oppKind(o, acc){ return o.kind || ((acc && acc.type === 'Existing customer') ? 'Existing account' : 'New business'); }
+/* Default for records saved before the enquiry type existed: a Won deal counts as new business unless the company had already been won earlier (the company type flips to "Existing customer" on the first win, so it can't be used on its own); anything else follows the company type. */
+function defaultKind(rep, o){ var acc = accOf(rep, o.accountId); if (o.stage === 'Won') { var c = oppCreated(o); return rep.opportunities.some(function(x){ return x.id !== o.id && x.stage === 'Won' && x.accountId === o.accountId && (wonDateOf(x, acc) || '') < c; }) ? 'Existing account' : 'New business'; } return oppKind(o, acc); }
+function isExisting(o, acc){ return oppKind(o, acc) === 'Existing account'; }
+function kindTag(k){ return '<span class="kind' + (k === 'New business' ? ' new' : '') + '">' + (k === 'New business' ? 'New business' : 'Existing') + '</span>'; }
+/* The contact an opportunity is with (o.contactId), falling back to the company's main / first contact. */
+function oppContact(rep, o){ var cs = contactsOf(rep, o.accountId); if (o.contactId) { var c = cs.filter(function(x){ return x.id === o.contactId; })[0]; if (c) return c; } return cs.filter(function(c){ return c.primary; })[0] || cs[0] || null; }
+function accByName(rep, name){ name = (name || '').trim().toLowerCase(); return rep.accounts.filter(function(a){ return a.name.toLowerCase() === name; })[0]; }
 /* "Last updated" for an opportunity = latest of any edit, stage change or timeline entry. */
 function touchedAt(o){ var t = o.lastActivityAt || ''; if ((o.updatedAt || '') > t) t = o.updatedAt; if ((o.createdAt || '') > t) t = o.createdAt; return t; }
 /* Derive lastActivityAt from the timeline + stage history so older records (and edits that only stamped updatedAt) sort and age correctly. In-memory only; stored fields are unchanged and it persists on the next normal save. */
 function deriveTouch(rep){
   if (!rep || !rep.opportunities) return rep;
   var latest = {}; (rep.activities || []).forEach(function(a){ if (a.oppId && a.at && (!latest[a.oppId] || a.at > latest[a.oppId])) latest[a.oppId] = a.at; });
-  rep.opportunities.forEach(function(o){ var t = latest[o.id] || ''; (o.stageHistory || []).forEach(function(e){ if (e.at && e.at > t) t = e.at; }); if (t && t > (o.lastActivityAt || '')) o.lastActivityAt = t; });
+  rep.opportunities.forEach(function(o){ var t = latest[o.id] || ''; (o.stageHistory || []).forEach(function(e){ if (e.at && e.at > t) t = e.at; }); if (t && t > (o.lastActivityAt || '')) o.lastActivityAt = t; if (!o.kind) o.kind = defaultKind(rep, o); });
   return rep;
 }
 function stamp(rec, create){ var who = S.user ? S.user.name : 'Unknown'; rec.updatedAt = nowISO(); rec.updatedBy = who; if (create) { rec.createdAt = rec.updatedAt; rec.createdBy = who; } return rec; }
@@ -461,13 +502,14 @@ function oppLostAt(o){ var ev = (o.stageHistory || []).filter(function(e){ retur
 function sageTotalFor(acc){ var code = (acc && acc.sageCode || '').toUpperCase(); var cu = code && S.sage && S.sage.customers ? S.sage.customers[code] : null; var t = 0; if (cu) Object.keys(cu.spend || {}).forEach(function(k){ t += +cu.spend[k] || 0; }); return t; }
 function kpisFor(repKey, period){
   var rep = S.data[repKey], from = periodRange(period).slice(0, 10), stale = S.cfg.staleDays || 30;
-  var k = { open: 0, active: 0, hold: 0, weighted: 0, pipeline: 0, won: 0, wonVal: 0, wonActual: 0, lost: 0, newOpps: 0, leadsWon: 0, conv: null, acts: 0, calls: 0, meetings: 0, quotes: 0, samples: 0, emails: 0, overdue: 0, stale: 0, dueWeek: 0 };
+  var k = { open: 0, active: 0, hold: 0, weighted: 0, pipeline: 0, won: 0, wonVal: 0, wonActual: 0, lost: 0, newOpps: 0, leadsWon: 0, conv: null, acts: 0, calls: 0, meetings: 0, quotes: 0, samples: 0, emails: 0, overdue: 0, stale: 0, dueWeek: 0, exOpen: 0, exPipeline: 0, exWeighted: 0, exWon: 0, exWonVal: 0, exLost: 0, exWinRate: null, nbOpen: 0, nbPipeline: 0, nbWeighted: 0, nbWon: 0, nbWonVal: 0, nbLost: 0, nbWinRate: null };
   var we = weekEnd();
   rep.opportunities.forEach(function(o){
     var acc = accOf(rep, o.accountId);
-    if (isOpen(o)) { k.open++; k.weighted += weighted(o); k.pipeline += (o.annualValue || 0); if (o.stage === 'On hold') k.hold++; else k.active++; }
-    if (o.stage === 'Won' && (wonDateOf(o, acc) || '') >= from) { k.won++; k.wonVal += (o.annualValue || o.firstOrderValue || 0); k.wonActual += sageTotalFor(acc); }
-    if (o.stage === 'Lost' && oppLostAt(o) >= from) k.lost++;
+    var px = isExisting(o, acc) ? 'ex' : 'nb';
+    if (isOpen(o)) { k.open++; k.weighted += weighted(o); k.pipeline += (o.annualValue || 0); if (o.stage === 'On hold') k.hold++; else k.active++; k[px + 'Open']++; k[px + 'Pipeline'] += (o.annualValue || 0); k[px + 'Weighted'] += weighted(o); }
+    if (o.stage === 'Won' && (wonDateOf(o, acc) || '') >= from) { k.won++; k.wonVal += (o.annualValue || o.firstOrderValue || 0); k.wonActual += sageTotalFor(acc); k[px + 'Won']++; k[px + 'WonVal'] += (o.annualValue || o.firstOrderValue || 0); }
+    if (o.stage === 'Lost' && oppLostAt(o) >= from) { k.lost++; k[px + 'Lost']++; }
     if (oppCreated(o) >= from) { k.newOpps++; if (o.stage === 'Won') k.leadsWon++; }
     if (isOpen(o) && o.nextActionDue) { var n = daysUntil(o.nextActionDue); if (n < 0) k.overdue++; if (o.nextActionDue <= we) k.dueWeek++; }
     if (isActive(o)) { var last = touchedAt(o); if (last && (Date.now() - new Date(last).getTime()) / 86400000 > stale) k.stale++; }
@@ -478,6 +520,8 @@ function kpisFor(repKey, period){
     var t = a.type; if (t === 'Call') k.calls++; else if (t === 'Meeting') k.meetings++; else if (t === 'Quote') k.quotes++; else if (t === 'Samples') k.samples++; else if (t === 'Email') k.emails++;
   });
   if (k.newOpps) k.conv = Math.round(100 * k.leadsWon / k.newOpps);
+  if (k.exWon + k.exLost) k.exWinRate = Math.round(100 * k.exWon / (k.exWon + k.exLost));
+  if (k.nbWon + k.nbLost) k.nbWinRate = Math.round(100 * k.nbWon / (k.nbWon + k.nbLost));
   return k;
 }
 
@@ -549,9 +593,17 @@ function renderKPI(){
       kTile(u.key, 'overdue', 'Overdue actions', k.overdue, k.dueWeek + ' due this week', k.overdue ? 'warn' : '') +
       kTile(u.key, 'stale', 'Stale (' + (S.cfg.staleDays || 30) + 'd+)', k.stale, 'no activity', k.stale ? 'warn' : '') +
       kTile(u.key, 'conv', 'Lead conversion · ' + pl[p], k.conv == null ? '—' : k.conv + '%', k.leadsWon + ' of ' + k.newOpps + ' leads won') +
+      kTile(u.key, 'existing', 'Existing accounts', k.exOpen, moneyK(k.exPipeline) + ' annual · ' + moneyK(k.exWeighted) + ' wtd · ' + (k.exWinRate == null ? 'no outcomes ' : k.exWinRate + '% won ') + pl[p].toLowerCase(), '') +
       '</div></div></div>';
   });
   html += '</div>';
+
+  // existing accounts vs new business (team). Both are inside the totals above; this card shows the split.
+  var ex = { open: 0, pipe: 0, wtd: 0, won: 0, wonVal: 0, lost: 0 }, nb = { open: 0, pipe: 0, wtd: 0, won: 0, wonVal: 0, lost: 0 };
+  reps.forEach(function(u){ var k = kpisFor(u.key, p); ex.open += k.exOpen; ex.pipe += k.exPipeline; ex.wtd += k.exWeighted; ex.won += k.exWon; ex.wonVal += k.exWonVal; ex.lost += k.exLost; nb.open += k.nbOpen; nb.pipe += k.nbPipeline; nb.wtd += k.nbWeighted; nb.won += k.nbWon; nb.wonVal += k.nbWonVal; nb.lost += k.nbLost; });
+  var wr = function(g){ return g.won + g.lost ? Math.round(100 * g.won / (g.won + g.lost)) + '%' : '—'; };
+  html += '<div class="card"><h2>Existing accounts vs new business <span class="r">open enquiries · won/lost ' + h(pl[p].toLowerCase()) + ' · included in the tiles above</span></h2><div style="overflow-x:auto"><table class="tbl plain"><thead><tr><th>Type</th><th class="num">Open</th><th class="num">Annual</th><th class="num">Weighted</th><th class="num">Won</th><th class="num hm">Won £</th><th class="num">Lost</th><th class="num">Win rate</th></tr></thead><tbody>' +
+    [['Existing accounts', ex], ['New business', nb], ['Total', { open: ex.open + nb.open, pipe: ex.pipe + nb.pipe, wtd: ex.wtd + nb.wtd, won: ex.won + nb.won, wonVal: ex.wonVal + nb.wonVal, lost: ex.lost + nb.lost }]].map(function(r, i){ var g = r[1]; return '<tr' + (i === 2 ? ' class="tot"' : '') + '><td>' + h(r[0]) + '</td><td class="num">' + g.open + '</td><td class="num">' + money(g.pipe) + '</td><td class="num">' + money(g.wtd) + '</td><td class="num">' + g.won + '</td><td class="num hm">' + money(g.wonVal) + '</td><td class="num">' + g.lost + '</td><td class="num">' + wr(g) + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
 
   // stage funnel (both reps)
   var stages = S.cfg.stages, counts = {}, vals = {};
@@ -608,6 +660,12 @@ function kpiDrill(key, what){
     title = what === 'active' ? 'Active opportunities' : 'Weighted pipeline';
     note = 'Weighted = annual value × % chance, summed over every open opportunity (on hold included). ' + money(tot.v) + ' annual × chance = <b>' + money(tot.w) + '</b> weighted across ' + list.length + ' opportunities.';
     html = tbl('<th>Company</th><th>Stage</th><th class="num">Annual</th><th class="num">% chance</th><th class="num">Weighted</th><th class="hm">Next action</th>', list.map(function(x){ var o = x.o; return '<tr ' + link(x) + '>' + co(x) + '<td>' + stg(o) + '</td><td class="num">' + (o.annualValue ? money(o.annualValue) : '<span class="muted">TBA</span>') + '</td><td class="num">' + (o.probability != null ? o.probability + '%' : '—') + '</td><td class="num">' + money(weighted(o)) + '</td><td class="hm">' + h(o.nextAction || '') + (o.nextActionDue ? ' <small class="muted">' + fmtDate(o.nextActionDue) + '</small>' : '') + '</td></tr>'; }).join(''));
+  } else if (what === 'existing') {
+    list = rows.filter(function(x){ return isExisting(x.o, x.acc) && (isOpen(x.o) || (x.o.stage === 'Won' && (wonDateOf(x.o, x.acc) || '') >= from) || (x.o.stage === 'Lost' && oppLostAt(x.o) >= from)); }).sort(function(a, b){ return (isOpen(a.o) ? 0 : 1) - (isOpen(b.o) ? 0 : 1) || weighted(b.o) - weighted(a.o); });
+    var ew = list.filter(function(x){ return x.o.stage === 'Won'; }).length, el = list.filter(function(x){ return x.o.stage === 'Lost'; }).length, eo = list.length - ew - el;
+    tot = { v: 0, w: 0 }; list.forEach(function(x){ if (isOpen(x.o)) { tot.v += x.o.annualValue || 0; tot.w += weighted(x.o); } });
+    title = 'Existing accounts'; note = 'Enquiries from customers we already supply (tagged "Existing account"). <b>' + eo + ' open</b> · ' + money(tot.v) + ' annual · ' + money(tot.w) + ' weighted. ' + pl + ': ' + ew + ' won, ' + el + ' lost' + (ew + el ? ' (' + Math.round(100 * ew / (ew + el)) + '% win rate)' : '') + '. These are also counted in the other tiles.';
+    html = tbl('<th>Company</th><th class="hm">Contact</th><th>Stage</th><th class="num">Annual</th><th class="num">Weighted</th><th class="hm">Next action</th>', list.map(function(x){ var o = x.o, c = oppContact(rep, o); return '<tr ' + link(x) + '>' + co(x) + '<td class="hm">' + h(c ? c.name : '') + '</td><td>' + stg(o) + '</td><td class="num">' + (o.annualValue ? money(o.annualValue) : '<span class="muted">TBA</span>') + '</td><td class="num">' + money(weighted(o)) + '</td><td class="hm">' + h(o.stage === 'Lost' ? (o.lostReason || '') : (o.nextAction || '')) + '</td></tr>'; }).join(''));
   } else if (what === 'won') {
     list = rows.filter(function(x){ return x.o.stage === 'Won' && (wonDateOf(x.o, x.acc) || '') >= from; }).sort(function(a, b){ return (wonDateOf(b.o, b.acc) || '') < (wonDateOf(a.o, a.acc) || '') ? -1 : 1; });
     tot = { e: 0, a: 0 }; list.forEach(function(x){ tot.e += x.o.annualValue || x.o.firstOrderValue || 0; tot.a += sageTotalFor(x.acc); });
@@ -1000,7 +1058,8 @@ function renderRep(key){
   html += '<div class="toolbar"><input type="search" id="q-' + key + '" placeholder="Search company, contact, notes…" value="' + h(f.q) + '" oninput="searchTyped(this,\'' + key + '\')">' +
     '<select onchange="S.filters[\'' + key + '\'].stage=this.value;render()">' + [['open', 'Open (not won/lost)'], ['active', 'Active (excl. on hold)'], ['week', 'Due this week / overdue'], ['all', 'All']].concat(S.cfg.stages.map(function(s){ return [s, s]; })).map(function(o){ return '<option value="' + h(o[0]) + '"' + (f.stage === o[0] ? ' selected' : '') + '>' + h(o[1]) + '</option>'; }).join('') + '</select>' +
     '<select onchange="S.filters[\'' + key + '\'].sort=this.value;render()">' + [['next', 'Next action'], ['value', 'Annual value'], ['weighted', 'Weighted'], ['updated', 'Last updated'], ['name', 'Company A–Z']].map(function(o){ return '<option value="' + o[0] + '"' + (f.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
-    '<button class="btn btn-sm hideM" onclick="S.filters[\'' + key + '\'].view=\'' + (f.view === 'list' ? 'board' : 'list') + '\';render()">' + (f.view === 'list' ? 'Board view' : 'List view') + '</button></div>';
+    '<select onchange="S.filters[\'' + key + '\'].kind=this.value;render()">' + [['', 'Existing + new'], ['Existing account', 'Existing accounts'], ['New business', 'New business']].map(function(o){ return '<option value="' + h(o[0]) + '"' + ((f.kind || '') === o[0] ? ' selected' : '') + '>' + h(o[1]) + '</option>'; }).join('') + '</select>' +
+    '<select onchange="S.filters[\'' + key + '\'].view=this.value;render()">' + [['list', 'List view'], ['company', 'By company'], ['board', 'Board view']].map(function(o){ return '<option value="' + o[0] + '"' + (f.view === o[0] ? ' selected' : '') + (o[0] === 'board' ? ' class="hideM"' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>';
 
   var q = f.q.toLowerCase(), we = weekEnd();
   var rows = rep.opportunities.map(function(o){ return { o: o, acc: accOf(rep, o.accountId), cs: contactsOf(rep, o.accountId) }; }).filter(function(x){
@@ -1009,24 +1068,31 @@ function renderRep(key){
     if (f.stage === 'active' && !isActive(o)) return false;
     if (f.stage === 'week' && !(isOpen(o) && o.nextActionDue && o.nextActionDue <= we)) return false;
     if (S.cfg.stages.indexOf(f.stage) >= 0 && o.stage !== f.stage) return false;
+    if (f.kind && oppKind(o, x.acc) !== f.kind) return false;
     if (q) { var blob = [x.acc.name, x.acc.location, x.acc.sector, x.acc.sageCode, x.acc.brief, o.nextAction, o.title].concat(x.cs.map(function(c){ return c.name + ' ' + c.role; })).join(' ').toLowerCase(); var notes = rep.activities.filter(function(a){ return a.oppId === o.id; }).map(function(a){ return a.note; }).join(' ').toLowerCase(); if (blob.indexOf(q) < 0 && notes.indexOf(q) < 0) return false; }
     return true;
   });
   var sorters = { next: function(a, b){ var x = a.o.nextActionDue, y = b.o.nextActionDue; if (x && y) return x.localeCompare(y); if (x) return -1; if (y) return 1; return touchedAt(b.o).localeCompare(touchedAt(a.o)); }, value: function(a, b){ return (b.o.annualValue || 0) - (a.o.annualValue || 0); }, weighted: function(a, b){ return weighted(b.o) - weighted(a.o); }, updated: function(a, b){ return touchedAt(b.o).localeCompare(touchedAt(a.o)); }, name: function(a, b){ return a.acc.name.localeCompare(b.acc.name); } };
   rows.sort(sorters[f.sort] || sorters.next);
+  var perAcc = {}; rows.forEach(function(x){ perAcc[x.o.accountId] = (perAcc[x.o.accountId] || 0) + 1; }); rows.forEach(function(x){ x.n = perAcc[x.o.accountId]; });
 
   var tot = rows.reduce(function(s, x){ return s + (x.o.annualValue || 0); }, 0), wtd = rows.reduce(function(s, x){ return s + weighted(x.o); }, 0);
   html += '<div class="muted" style="margin-bottom:8px">' + rows.length + ' opportunities · ' + moneyK(tot) + ' annual · ' + moneyK(wtd) + ' weighted</div>';
   if (!rows.length) html += '<div class="empty">No opportunities match.' + (canEdit(key) ? ' Tap <b>+ New opportunity</b> to add one.' : '') + '</div>';
   else if (f.view === 'board' && window.innerWidth > 700) {
     html += '<div class="board">' + S.cfg.stages.map(function(s){ var cs = rows.filter(function(x){ return x.o.stage === s; }); if (!cs.length && ['Lost', 'Lead', 'Won'].indexOf(s) >= 0) return ''; return '<div class="col"><h3>' + h(s) + ' <small>' + cs.length + ' · ' + moneyK(cs.reduce(function(a, x){ return a + (x.o.annualValue || 0); }, 0)) + '</small></h3>' + cs.map(function(x){ return oppCard(key, x, true); }).join('') + '</div>'; }).join('') + '</div>';
+  } else if (f.view === 'company') {
+    var groups = [], gi = {};
+    rows.forEach(function(x){ var g = gi[x.o.accountId]; if (!g) { g = gi[x.o.accountId] = { acc: x.acc, cs: x.cs, rows: [] }; groups.push(g); } g.rows.push(x); });
+    html += groups.map(function(g){ var gv = g.rows.reduce(function(s, x){ return s + (x.o.annualValue || 0); }, 0);
+      return '<div class="cogrp"><div class="cohd"><b>' + h(g.acc.name) + '</b>' + (g.acc.sageCode ? '<code>' + h(g.acc.sageCode) + '</code>' : '') + '<span class="muted">' + h([g.acc.location, g.acc.sector].filter(Boolean).join(' · ')) + '</span><span class="sum">' + g.rows.length + (g.rows.length === 1 ? ' enquiry' : ' enquiries') + ' · ' + moneyK(gv) + '</span>' + (g.cs.length ? '<span class="cs">' + g.cs.map(function(c){ return '👤 ' + h(c.name) + (c.role ? ' <span style="opacity:.75">(' + h(c.role) + ')</span>' : ''); }).join(' · ') + '</span>' : '') + '</div><div class="olist">' + g.rows.map(function(x){ return oppCard(key, x, false, true); }).join('') + '</div></div>'; }).join('');
   } else html += '<div class="olist">' + rows.map(function(x){ return oppCard(key, x); }).join('') + '</div>';
   return html;
 }
-function oppCard(key, x, compact){
-  var o = x.o, acc = x.acc, c = x.cs[0];
+function oppCard(key, x, compact, inGroup){
+  var o = x.o, acc = x.acc, c = oppContact(S.data[key], o), kind = oppKind(o, acc);
   return '<div class="opp" onclick="openOpp(\'' + key + '\',\'' + o.id + '\')">' +
-    '<div class="co">' + h(acc.name) + (acc.sageCode ? ' <code>' + h(acc.sageCode) + '</code>' : '') + '</div>' +
+    '<div class="co">' + (inGroup ? '<span class="ttl">' + h(o.title || 'Uniform supply') + '</span>' : h(acc.name) + (acc.sageCode ? ' <code>' + h(acc.sageCode) + '</code>' : '') + (x.n > 1 ? ' <span class="ttl">· ' + h(o.title || '') + '</span>' : '')) + ' ' + kindTag(kind) + '</div>' +
     '<div class="val">' + (o.stage === 'Won' ? '<span style="color:var(--green)">' + money(sageTotalFor(acc)) + '</span><small>actual · est ' + (o.annualValue ? moneyK(o.annualValue) : 'TBA') + '</small>' : (o.annualValue ? money(o.annualValue) : '<span class="muted">TBA</span>') + '<small>' + (o.probability != null ? o.probability + '% · ' + moneyK(weighted(o)) : '') + '</small>') + '</div>' +
     '<div class="meta"><span class="stg" data-s="' + h(o.stage) + '">' + h(o.stage) + '</span>' + (compact ? '' : '<span>' + h(acc.location || '') + '</span><span>' + h(acc.sector || '') + '</span>' + (c ? '<span>👤 ' + h(c.name) + '</span>' : '')) + '<span>' + rel(touchedAt(o)) + '</span></div>' +
     (o.nextAction || o.nextActionDue ? '<div class="next"><span class="due ' + dueClass(o.nextActionDue) + '">' + (o.nextActionDue ? fmtDate(o.nextActionDue) + ' · ' + dueLabel(o.nextActionDue) : '') + '</span><span>' + h(o.nextAction || '') + '</span></div>' : '') +
@@ -1044,7 +1110,7 @@ function renderDirectory(){
   html += '<div class="olist">' + rows.map(function(r){
     var o = r.os.slice().sort(by('updatedAt', 'desc'))[0];
     return '<div class="opp" onclick="' + (o ? 'openOpp(\'' + r.key + '\',\'' + o.id + '\')' : '') + '"><div class="co">' + h(r.a.name) + (r.a.sageCode ? ' <code>' + h(r.a.sageCode) + '</code>' : '') + '</div><div class="val"><small>' + h(r.rep.owner.split(' ')[0]) + '</small></div>' +
-      '<div class="meta">' + (o ? '<span class="stg" data-s="' + h(o.stage) + '">' + h(o.stage) + '</span>' : '') + '<span>' + h(r.a.location || '') + '</span><span>' + h(r.a.sector || '') + '</span></div>' +
+      '<div class="meta">' + (o ? '<span class="stg" data-s="' + h(o.stage) + '">' + h(o.stage) + '</span>' : '') + (r.os.length > 1 ? '<span>' + r.os.length + ' enquiries</span>' : '') + '<span>' + h(r.a.location || '') + '</span><span>' + h(r.a.sector || '') + '</span></div>' +
       (r.cs.length ? '<div class="next" style="flex-wrap:wrap">' + r.cs.map(function(c){ return '<span>👤 ' + h(c.name) + (c.role ? ' <span class="muted">' + h(c.role) + '</span>' : '') + (c.phone ? ' · <a href="tel:' + h(c.phone) + '" onclick="event.stopPropagation()">' + h(c.phone) + '</a>' : '') + (c.email ? ' · <a href="mailto:' + h(c.email) + '" onclick="event.stopPropagation()">' + h(c.email) + '</a>' : '') + '</span>'; }).join('') + '</div>' : '') + '</div>';
   }).join('') + '</div>';
   return html;
@@ -1073,8 +1139,15 @@ function fld(label, name, value, type, opts){
 function readForm(root){ var out = {}; (root || $('sb')).querySelectorAll('[data-f]').forEach(function(el){ out[el.getAttribute('data-f')] = el.value; }); return out; }
 
 /* ---------- PIN ---------- */
+/* Why: a device that has lost its token (or cannot reach GitHub) falls back to a local/default users list, so a PIN set on another device is rejected with no clue why. */
+function pinConnWarning(){
+  var st = 'background:#fff4e5;border:1px solid #f0c27a;border-radius:8px;padding:8px 10px;font-size:12px;color:#7a4a00;text-align:left';
+  if (S.mode !== 'github') return '<div style="' + st + '"><b>This device is not connected to the shared data</b> (local only). PINs set on another device will not work here. Open your share link again, or ask the admin for one.</div>';
+  if (S.error) return '<div style="' + st + '"><b>The shared data could not be loaded</b> (' + h(S.error) + '). Your PIN may not be recognised until it reconnects — tap refresh and try again.</div>';
+  return '';
+}
 function openPin(next){
-  openSheet('Enter your PIN', '<div class="pin"><div class="muted">Your PIN identifies you and unlocks your area for editing.</div><input id="pinIn" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"><div class="msg" id="pinMsg"></div><button class="btn btn-gold" onclick="submitPin()">Unlock</button></div>');
+  openSheet('Enter your PIN', '<div class="pin">' + pinConnWarning() + '<div class="muted">Your PIN identifies you and unlocks your area for editing.</div><input id="pinIn" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"><div class="msg" id="pinMsg"></div><button class="btn btn-gold" onclick="submitPin()">Unlock</button></div>');
   S._pinNext = next || null;
   setTimeout(function(){ var i = $('pinIn'); if (i) i.focus(); }, 50);
   $('pinIn').addEventListener('keydown', function(e){ if (e.key === 'Enter') submitPin(); });
@@ -1082,7 +1155,7 @@ function openPin(next){
 function submitPin(){
   var v = $('pinIn').value;
   if (tryPin(v)) { closeSheet(); toast('Unlocked as ' + S.user.name); render(); if (S._pinNext) S._pinNext(); }
-  else { $('pinMsg').textContent = 'PIN not recognised'; $('pinIn').select(); }
+  else { $('pinMsg').textContent = S.mode !== 'github' ? 'PIN not recognised — this device is not connected (see above)' : S.error ? 'PIN not recognised — the shared data could not be loaded (see above)' : 'PIN not recognised'; $('pinIn').select(); }
 }
 
 /* ---------- change own PIN (any unlocked user) ---------- */
@@ -1123,17 +1196,19 @@ function openOpp(key, id){
   body += '<div class="row" style="margin-bottom:10px;justify-content:space-between"><span class="stg" data-s="' + h(o.stage) + '" style="font-size:12px;padding:4px 10px">' + h(o.stage) + '</span><span class="muted">' + h(rep.owner) + ' · updated ' + rel(touchedAt(o)) + (o.updatedBy ? ' by ' + h(o.updatedBy.split(' ')[0]) : '') + '</span></div>';
   // deal
   body += '<div class="sec"><h3>Opportunity' + (ed ? '<span class="r"><button class="btn btn-sm" onclick="editDeal(\'' + key + '\',\'' + id + '\')">Edit</button></span>' : '') + '</h3><div class="b"><div class="kv">' +
-    kv('Title', o.title) + kv('1st order value', money(o.firstOrderValue)) + kv('Annual value', money(o.annualValue)) + kv('% chance', o.probability != null ? o.probability + '%' : '—') + kv('Weighted', money(weighted(o))) + kv('Expected start', o.expectedStart || '—') +
+    kv('Title', o.title) + kv('Type', oppKind(o, acc)) + kv('Contact', (function(c){ return c ? h(c.name) + (c.role ? ' <span class="muted">' + h(c.role) + '</span>' : '') : '—'; })(oppContact(rep, o)), true) + kv('1st order value', money(o.firstOrderValue)) + kv('Annual value', money(o.annualValue)) + kv('% chance', o.probability != null ? o.probability + '%' : '—') + kv('Weighted', money(weighted(o))) + kv('Expected start', o.expectedStart || '—') +
     (o.stage === 'Won' ? kv('Won on', fmtDate(wonDateOf(o, acc)) + (sageOpenedFor(acc) && !o.wonDateManual ? ' <span class="muted">(Sage account opened)</span>' : ''), true) : '') + (o.stage === 'Lost' ? kv('Lost reason', o.lostReason || '—') : '') + (o.stage === 'On hold' ? kv('Revisit', fmtDate(o.holdUntil || o.nextActionDue)) + kv('Hold reason', o.holdReason || '—') : '') + (o.stage === 'Won' ? kv('Estimate vs actual', (o.annualValue ? money(o.annualValue) + '/yr estimated · ' : 'no estimate · ') + '<b>' + money(sageTotalFor(acc)) + ' invoiced to date</b>' + (o.annualValue ? ' (' + Math.round(100 * sageTotalFor(acc) / o.annualValue) + '%)' : ''), true) + kv('Sage spend', bdSpendLine(acc), true) : '') +
     '<div class="wide"><b>Next action</b><span><span class="due ' + dueClass(o.nextActionDue) + '" style="font-weight:700">' + (o.nextActionDue ? fmtDate(o.nextActionDue) + ' (' + dueLabel(o.nextActionDue) + ')' : 'no date') + '</span> — ' + h(o.nextAction || '—') + '</span></div>' +
     '</div></div></div>';
   // company
   body += '<div class="sec"><h3>Company' + (ed ? '<span class="r"><button class="btn btn-sm" onclick="editAccount(\'' + key + '\',\'' + id + '\')">Edit</button></span>' : '') + '</h3><div class="b"><div class="kv">' +
     kv('Company', acc.name) + kv('Location', acc.location) + kv('Sector', acc.sector) + kv('Type', acc.type) + kv('Staff', acc.staff != null ? acc.staff.toLocaleString('en-GB') : '—') + kv('Sage account', acc.sageCode ? '<code>' + h(acc.sageCode) + '</code>' : '—', true) + (acc.website ? kv('Website', '<a href="' + h(/^https?:/.test(acc.website) ? acc.website : 'https://' + acc.website) + '" target="_blank" rel="noopener">' + h(acc.website) + '</a>', true) : '') +
-    (acc.brief ? '<div class="wide"><b>Brief</b><span>' + h(acc.brief) + '</span></div>' : '') + '</div></div></div>';
+    (acc.brief ? '<div class="wide"><b>Brief</b><span>' + h(acc.brief) + '</span></div>' : '') + '</div>' +
+    (function(others){ return others.length ? '<div style="margin-top:10px"><b style="font-size:10.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.3px">Other enquiries at this company</b><ul class="att">' + others.map(function(x){ var c = oppContact(rep, x); return '<li onclick="openOpp(\'' + key + '\',\'' + x.id + '\')"><span class="stg" data-s="' + h(x.stage) + '">' + h(x.stage) + '</span><span>' + h(x.title || 'Uniform supply') + (c ? ' <span class="muted">· ' + h(c.name) + '</span>' : '') + '</span><span class="who">' + (x.annualValue ? moneyK(x.annualValue) : 'TBA') + '</span></li>'; }).join('') + '</ul></div>' : ''; })(oppsOf(rep, o.accountId).filter(function(x){ return x.id !== o.id; })) +
+    '</div></div>';
   // contacts
   body += '<div class="sec"><h3>Contacts' + (ed ? '<span class="r"><button class="btn btn-sm" onclick="editContact(\'' + key + '\',\'' + id + '\',\'\')">+ Add</button></span>' : '') + '</h3><div class="b">' +
-    (cs.length ? cs.map(function(c){ return '<div class="contact"><div><div class="nm">' + h(c.name) + (c.primary ? ' <span class="stg">main</span>' : '') + '</div><div class="rl">' + h(c.role || '') + (c.email ? ' · ' + h(c.email) : '') + (c.phone ? ' · ' + h(c.phone) : '') + '</div></div><div class="acts">' + (c.phone ? '<a href="tel:' + h(c.phone) + '" title="Call">📞</a>' : '') + (c.email ? '<a href="mailto:' + h(c.email) + '" title="Email">✉️</a>' : '') + (ed ? '<button onclick="editContact(\'' + key + '\',\'' + id + '\',\'' + c.id + '\')" title="Edit">✎</button>' : '') + '</div></div>'; }).join('') : '<div class="muted">No contacts yet</div>') + '</div></div>';
+    (cs.length ? cs.map(function(c){ return '<div class="contact"><div><div class="nm">' + h(c.name) + (c.primary ? ' <span class="stg">main</span>' : '') + (o.contactId === c.id ? ' <span class="stg" data-s="Account set-up">this enquiry</span>' : '') + '</div><div class="rl">' + h(c.role || '') + (c.email ? ' · ' + h(c.email) : '') + (c.phone ? ' · ' + h(c.phone) : '') + '</div></div><div class="acts">' + (c.phone ? '<a href="tel:' + h(c.phone) + '" title="Call">📞</a>' : '') + (c.email ? '<a href="mailto:' + h(c.email) + '" title="Email">✉️</a>' : '') + (ed ? '<button onclick="editContact(\'' + key + '\',\'' + id + '\',\'' + c.id + '\')" title="Edit">✎</button>' : '') + '</div></div>'; }).join('') : '<div class="muted">No contacts yet</div>') + '</div></div>';
   // timeline
   body += '<div class="sec"><h3>Timeline <span class="r muted">' + acts.length + ' entries</span></h3><div class="b">' + (acts.length ? '<ul class="tl">' + acts.map(function(a){ return '<li><div class="ic">' + (ICONS[a.type] || '📝') + '</div><div><div class="hd"><b>' + h(a.type) + '</b><span>' + fmtDT(a.at) + '</span><span>' + h(a.by) + '</span>' + (a.source ? '<span>(' + h(a.source) + ')</span>' : '') + '</div><div class="nt">' + h(a.note) + '</div>' + (a.nextAction ? '<div class="nx">→ ' + h(a.nextAction) + (a.nextActionDue ? ' by ' + fmtDate(a.nextActionDue) : '') + '</div>' : '') + '</div></li>'; }).join('') + '</ul>' : '<div class="muted">No updates yet</div>') + '</div></div>';
   var foot = ed ? '<button class="btn btn-gold" onclick="openUpdate(\'' + key + '\',\'' + id + '\')">+ Add update</button>' + (canEdit('config') ? '<button class="btn btn-red" style="flex:0 0 auto" onclick="deleteOpp(\'' + key + '\',\'' + id + '\')">Delete</button>' : '') : (S.user ? '' : '<button class="btn" onclick="openPin(function(){openOpp(\'' + key + '\',\'' + id + '\')})">Enter PIN to edit</button>');
@@ -1194,13 +1269,14 @@ function saveUpdate(key, id){
 /* edit deal fields */
 function editDeal(key, id){
   var rep = S.data[key], o = rep.opportunities.filter(function(x){ return x.id === id; })[0], acc = accOf(rep, o.accountId);
-  var body = '<div class="grid">' + fld('Title', 'title', o.title, 'text', { span: true }) + fld('1st order value £', 'firstOrderValue', o.firstOrderValue, 'number') + fld('Annual value £', 'annualValue', o.annualValue, 'number') + fld('% chance', 'probability', o.probability, 'select', { options: [0, 10, 15, 25, 50, 70, 80, 90, 100].map(function(p){ return [p, p + '%']; }), blank: '—' }) + fld('Expected start', 'expectedStart', o.expectedStart, 'text', { ph: 'e.g. Oct 2026 / Q2 2027' }) + fld('Stage', 'stage', o.stage, 'select', { options: S.cfg.stages }) + fld('Next action', 'nextAction', o.nextAction, 'text', { span: true }) + fld('Due date', 'nextActionDue', o.nextActionDue, 'date') + fld('Won on', 'wonDate', o.wonDate, 'date') + fld('Lost reason', 'lostReason', o.lostReason, 'text', { list: 'lostReasons' }) + fld('Hold reason', 'holdReason', o.holdReason || '', 'text', { list: 'holdReasons' }) + fld('Revisit (on hold)', 'holdUntil', o.holdUntil, 'date') + '</div>' + reasonList('lostReasons', lostReasons()) + reasonList('holdReasons', holdReasons());
+  var cs = contactsOf(rep, o.accountId);
+  var body = '<div class="grid">' + fld('Title', 'title', o.title, 'text', { span: true }) + fld('Type', 'kind', oppKind(o, acc), 'select', { options: KINDS }) + fld('Contact', 'contactId', o.contactId || '', 'select', { options: cs.map(function(c){ return [c.id, c.name + (c.role ? ' – ' + c.role : '')]; }), blank: cs.length ? '— main contact —' : '— no contacts yet —' }) + fld('1st order value £', 'firstOrderValue', o.firstOrderValue, 'number') + fld('Annual value £', 'annualValue', o.annualValue, 'number') + fld('% chance', 'probability', o.probability, 'select', { options: [0, 10, 15, 25, 50, 70, 80, 90, 100].map(function(p){ return [p, p + '%']; }), blank: '—' }) + fld('Expected start', 'expectedStart', o.expectedStart, 'text', { ph: 'e.g. Oct 2026 / Q2 2027' }) + fld('Stage', 'stage', o.stage, 'select', { options: S.cfg.stages }) + fld('Next action', 'nextAction', o.nextAction, 'text', { span: true }) + fld('Due date', 'nextActionDue', o.nextActionDue, 'date') + fld('Won on', 'wonDate', o.wonDate, 'date') + fld('Lost reason', 'lostReason', o.lostReason, 'text', { list: 'lostReasons' }) + fld('Hold reason', 'holdReason', o.holdReason || '', 'text', { list: 'holdReasons' }) + fld('Revisit (on hold)', 'holdUntil', o.holdUntil, 'date') + '</div>' + reasonList('lostReasons', lostReasons()) + reasonList('holdReasons', holdReasons());
   openSheet('Edit · ' + h(acc.name), body, '<button class="btn" onclick="openOpp(\'' + key + '\',\'' + id + '\')">Cancel</button><button class="btn btn-gold" onclick="saveDeal(\'' + key + '\',\'' + id + '\')">Save</button>', { back: 'openOpp(\'' + key + '\',\'' + id + '\')' });
 }
 function saveDeal(key, id){
   var rep = S.data[key], o = rep.opportunities.filter(function(x){ return x.id === id; })[0], f = readForm(), old = o.stage, oldNext = o.nextAction || '', oldDue = o.nextActionDue || null;
   if (f.stage === 'Won' && old !== 'Won' && !(accOf(rep, o.accountId).sageCode || '').trim()) { alert('Enter the Sage account number on the company (Edit company) before marking this as Won, or use + Add update which asks for it.'); return; }
-  o.title = f.title.trim() || 'Uniform supply'; o.firstOrderValue = num(f.firstOrderValue); o.annualValue = num(f.annualValue); o.probability = f.probability === '' ? null : +f.probability; o.expectedStart = f.expectedStart.trim(); o.stage = f.stage; o.nextAction = f.nextAction.trim(); o.nextActionDue = f.nextActionDue || null; o.wonDate = f.wonDate || null; o.lostReason = f.lostReason.trim(); o.holdReason = (f.holdReason || '').trim(); o.holdUntil = f.holdUntil || null;
+  o.title = f.title.trim() || 'Uniform supply'; o.kind = KINDS.indexOf(f.kind) >= 0 ? f.kind : oppKind(o, accOf(rep, o.accountId)); o.contactId = f.contactId || null; o.firstOrderValue = num(f.firstOrderValue); o.annualValue = num(f.annualValue); o.probability = f.probability === '' ? null : +f.probability; o.expectedStart = f.expectedStart.trim(); o.stage = f.stage; o.nextAction = f.nextAction.trim(); o.nextActionDue = f.nextActionDue || null; o.wonDate = f.wonDate || null; o.lostReason = f.lostReason.trim(); o.holdReason = (f.holdReason || '').trim(); o.holdUntil = f.holdUntil || null;
   if (o.stage === 'Won') { var so = sageOpenedFor(accOf(rep, o.accountId)); if (!o.wonDate) o.wonDate = so || today(); o.wonDateManual = !!(so && o.wonDate !== so); }
   if (old !== o.stage) logStage(o, old, o.stage);
   var lines = []; if (old !== o.stage) lines.push('Stage: ' + old + ' → ' + o.stage);
@@ -1212,7 +1288,9 @@ function saveDeal(key, id){
 /* edit account */
 function editAccount(key, id){
   var rep = S.data[key], o = rep.opportunities.filter(function(x){ return x.id === id; })[0], acc = accOf(rep, o.accountId);
-  openSheet('Edit company', accountFields(acc), '<button class="btn" onclick="openOpp(\'' + key + '\',\'' + id + '\')">Cancel</button><button class="btn btn-gold" onclick="saveAccount(\'' + key + '\',\'' + id + '\')">Save</button>', { back: 'openOpp(\'' + key + '\',\'' + id + '\')' });
+  var others = rep.accounts.filter(function(a){ return a.id !== acc.id; }).sort(function(a, b){ return a.name.localeCompare(b.name); });
+  var merge = others.length ? '<div class="sec" style="margin-top:12px"><h3>Merge duplicate</h3><div class="b"><div class="grid">' + fld('Merge this company into', 'mergeInto', '', 'select', { options: others.map(function(a){ return [a.id, a.name + (a.sageCode ? ' (' + a.sageCode + ')' : '')]; }), blank: '— choose a company —', attrs: ' id="mergeSel"' }) + '</div><div class="muted" style="margin-top:6px">Moves every contact and enquiry (with their dates and notes) onto the chosen company and removes this one. Can\'t be undone.</div><div style="margin-top:8px"><button class="btn btn-sm btn-red" onclick="mergeAccount(\'' + key + '\',\'' + id + '\')">Merge</button></div></div></div>' : '';
+  openSheet('Edit company', accountFields(acc) + merge, '<button class="btn" onclick="openOpp(\'' + key + '\',\'' + id + '\')">Cancel</button><button class="btn btn-gold" onclick="saveAccount(\'' + key + '\',\'' + id + '\')">Save</button>', { back: 'openOpp(\'' + key + '\',\'' + id + '\')' });
 }
 function accountFields(a){
   return '<div class="grid">' + fld('Company', 'name', a.name, 'text', { span: true }) + fld('Location', 'location', a.location) + fld('Sector', 'sector', a.sector, 'select', { options: S.cfg.sectors, blank: '—' }) + fld('Type', 'type', a.type || 'New business', 'select', { options: ['New business', 'Existing customer'] }) + fld('No. of staff', 'staff', a.staff, 'number') + fld('Sage account code', 'sageCode', a.sageCode, 'text', { ph: 'e.g. ASC001' }) + fld('Website', 'website', a.website, 'text', { ph: 'www…' }) + fld('Brief / narrative', 'brief', a.brief, 'textarea', { span: true, ph: 'Sites, departments, what they are looking for…' }) + '</div>';
@@ -1222,6 +1300,24 @@ function saveAccount(key, id){
   if (!f.name.trim()) { alert('Company name is required'); return; }
   acc.name = f.name.trim(); acc.location = f.location.trim(); acc.sector = f.sector; acc.type = f.type; acc.staff = num(f.staff); acc.sageCode = f.sageCode.trim().toUpperCase(); acc.website = f.website.trim(); acc.brief = f.brief.trim();
   stamp(acc); save(key, S.user.name + ': edit company ' + acc.name); openOpp(key, id); render();
+}
+
+/* Merge a duplicate company into another: contacts, opportunities and timeline entries are re-pointed, nothing else changes. */
+function mergeAccount(key, id){
+  var rep = S.data[key], o = rep.opportunities.filter(function(x){ return x.id === id; })[0], src = accOf(rep, o.accountId), sel = $('mergeSel');
+  var dst = sel && sel.value ? accOf(rep, sel.value) : null;
+  if (!dst || !dst.id || dst.id === src.id) { alert('Choose the company to merge into first.'); return; }
+  if (!confirm('Merge "' + src.name + '" into "' + dst.name + '"? ' + oppsOf(rep, src.id).length + ' enquiries and ' + contactsOf(rep, src.id).length + ' contacts will move across.')) return;
+  var hasMain = contactsOf(rep, dst.id).some(function(c){ return c.primary; });
+  rep.contacts.forEach(function(c){ if (c.accountId === src.id) { c.accountId = dst.id; if (hasMain) c.primary = false; } });
+  rep.opportunities.forEach(function(x){ if (x.accountId === src.id) { if (!x.kind) x.kind = oppKind(x, src); x.accountId = dst.id; } });
+  rep.activities.forEach(function(a){ if (a.accountId === src.id) a.accountId = dst.id; });
+  ['location', 'sector', 'sageCode', 'website'].forEach(function(k){ if (!dst[k] && src[k]) dst[k] = src[k]; });
+  if (dst.staff == null && src.staff != null) dst.staff = src.staff;
+  if (src.brief && (dst.brief || '').indexOf(src.brief) < 0) dst.brief = (dst.brief ? dst.brief + '\n' : '') + src.brief;
+  if (src.type === 'Existing customer') dst.type = 'Existing customer';
+  rep.accounts = rep.accounts.filter(function(a){ return a.id !== src.id; });
+  stamp(dst); save(key, S.user.name + ': merge ' + src.name + ' into ' + dst.name); toast('Merged into ' + dst.name); openOpp(key, id); render();
 }
 
 /* edit / add contact */
@@ -1254,20 +1350,46 @@ function deleteOpp(key, id){
 function openNewOpp(key){
   var rep = S.data[key];
   var body = '<datalist id="accList">' + rep.accounts.map(function(a){ return '<option value="' + h(a.name) + '">'; }).join('') + '</datalist>' +
-    '<div class="sec"><h3>Company</h3><div class="b">' + accountFields({ type: 'New business' }).replace('data-f="name"', 'data-f="name" list="accList" autocomplete="off"') + '<div class="muted" style="margin-top:6px">Typing an existing company name links the new opportunity to it.</div></div></div>' +
-    '<div class="sec"><h3>Main contact</h3><div class="b"><div class="grid">' + fld('Name', 'cname', '', 'text') + fld('Role', 'crole', '') + fld('Phone', 'cphone', '', 'tel') + fld('Email', 'cemail', '', 'email') + '</div></div></div>' +
-    '<div class="sec"><h3>Opportunity</h3><div class="b"><div class="grid">' + fld('Title', 'title', 'Uniform supply', 'text', { span: true }) + fld('Stage', 'stage', 'Lead', 'select', { options: S.cfg.stages.filter(function(s){ return ['Won', 'Lost'].indexOf(s) < 0; }) }) + fld('% chance', 'probability', 25, 'select', { options: [0, 10, 15, 25, 50, 70, 80, 90, 100].map(function(p){ return [p, p + '%']; }) }) + fld('1st order value £', 'firstOrderValue', '', 'number') + fld('Annual value £', 'annualValue', '', 'number') + fld('Expected start', 'expectedStart', '', 'text', { ph: 'e.g. Jan 2027' }) + fld('Next action', 'nextAction', '', 'text', { span: true }) + fld('Due date', 'nextActionDue', '', 'date') + fld('First note', 'note', '', 'textarea', { span: true, ph: 'How did this come about? What do they need?' }) + '</div></div></div>';
+    '<datalist id="conList"></datalist>' +
+    '<div class="sec"><h3>Company</h3><div class="b">' + accountFields({ type: 'New business' }).replace('data-f="name"', 'data-f="name" list="accList" autocomplete="off" oninput="newOppCompany(\'' + key + '\', this.value)"') + '<div class="muted" id="accHint" style="margin-top:6px">Typing an existing company name links the new enquiry to it, with its contacts to pick from.</div></div></div>' +
+    '<div class="sec"><h3>Contact for this enquiry</h3><div class="b"><div class="grid">' + fld('Name', 'cname', '', 'text', { attrs: ' list="conList" autocomplete="off" oninput="newOppContact(\'' + key + '\', this.value)"' }) + fld('Role', 'crole', '') + fld('Phone', 'cphone', '', 'tel') + fld('Email', 'cemail', '', 'email') + '</div><div class="muted" id="conHint" style="margin-top:6px"></div></div></div>' +
+    '<div class="sec"><h3>Opportunity</h3><div class="b"><div class="grid">' + fld('Title', 'title', 'Uniform supply', 'text', { span: true }) + fld('Type', 'kind', 'New business', 'select', { options: KINDS }) + fld('Stage', 'stage', 'Lead', 'select', { options: S.cfg.stages.filter(function(s){ return ['Won', 'Lost'].indexOf(s) < 0; }) }) + fld('% chance', 'probability', 25, 'select', { options: [0, 10, 15, 25, 50, 70, 80, 90, 100].map(function(p){ return [p, p + '%']; }) }) + fld('1st order value £', 'firstOrderValue', '', 'number') + fld('Annual value £', 'annualValue', '', 'number') + fld('Expected start', 'expectedStart', '', 'text', { ph: 'e.g. Jan 2027' }) + fld('Next action', 'nextAction', '', 'text', { span: true }) + fld('Due date', 'nextActionDue', '', 'date') + fld('First note', 'note', '', 'textarea', { span: true, ph: 'How did this come about? What do they need?' }) + '</div></div></div>';
   openSheet('New opportunity · ' + h(rep.owner.split(' ')[0]), body, '<button class="btn" onclick="closeSheet()">Cancel</button><button class="btn btn-gold" onclick="saveNewOpp(\'' + key + '\')">Create</button>');
   setTimeout(function(){ var i = $('sb').querySelector('[data-f=name]'); if (i) i.focus(); }, 60);
+}
+/* New enquiry form: when the company typed already exists, fill its details, default the type from it and list its contacts. */
+function newOppCompany(key, name){
+  var rep = S.data[key], acc = accByName(rep, name), sb = $('sb'), hint = $('accHint'), dl = $('conList'); if (!sb) return;
+  var set = function(fn, v){ var el = sb.querySelector('[data-f=' + fn + ']'); if (el) el.value = v == null ? '' : v; };
+  if (acc) {
+    ['location', 'sector', 'type', 'staff', 'sageCode', 'website', 'brief'].forEach(function(k){ set(k, acc[k]); });
+    set('kind', acc.type === 'Existing customer' ? 'Existing account' : 'New business');
+    var cs = contactsOf(rep, acc.id);
+    if (dl) dl.innerHTML = cs.map(function(c){ return '<option value="' + h(c.name) + '">'; }).join('');
+    if (hint) hint.innerHTML = 'Existing company: this enquiry will be added to <b>' + h(acc.name) + '</b>' + (cs.length ? ' · contacts: ' + cs.map(function(c){ return h(c.name); }).join(', ') : ' · no contacts yet');
+    var cn = sb.querySelector('[data-f=cname]'); if (cn && cn.value) newOppContact(key, cn.value);
+  } else { if (dl) dl.innerHTML = ''; if (hint) hint.textContent = 'New company. Typing an existing company name links the new enquiry to it, with its contacts to pick from.'; }
+}
+function newOppContact(key, name){
+  var rep = S.data[key], sb = $('sb'), hint = $('conHint'); if (!sb) return;
+  var acc = accByName(rep, sb.querySelector('[data-f=name]').value), nm = (name || '').trim().toLowerCase();
+  var c = acc ? contactsOf(rep, acc.id).filter(function(x){ return x.name.toLowerCase() === nm; })[0] : null;
+  if (c) { ['role', 'phone', 'email'].forEach(function(k){ var el = sb.querySelector('[data-f=c' + k + ']'); if (el) el.value = c[k] || ''; }); if (hint) hint.textContent = 'Existing contact – this enquiry will be linked to ' + c.name + '.'; }
+  else if (hint) hint.textContent = nm && acc ? 'New contact – will be added to ' + acc.name + '.' : '';
 }
 function saveNewOpp(key){
   var rep = S.data[key], f = readForm(), who = S.user.name, at = nowISO();
   if (!f.name.trim()) { alert('Company name is required'); return; }
-  var acc = rep.accounts.filter(function(a){ return a.name.toLowerCase() === f.name.trim().toLowerCase(); })[0];
+  var acc = accByName(rep, f.name);
   if (!acc) { acc = stamp({ id: uid('acc'), name: f.name.trim(), location: f.location.trim(), sector: f.sector, type: f.type, staff: num(f.staff), sageCode: f.sageCode.trim().toUpperCase(), website: f.website.trim(), brief: f.brief.trim() }, true); rep.accounts.push(acc); }
   else { ['location', 'sector', 'website', 'brief'].forEach(function(k){ if (f[k] && f[k].trim()) acc[k] = f[k].trim(); }); if (num(f.staff)) acc.staff = num(f.staff); if (f.sageCode.trim()) acc.sageCode = f.sageCode.trim().toUpperCase(); stamp(acc); }
-  if (f.cname.trim()) { var c = stamp({ id: uid('con'), accountId: acc.id, name: f.cname.trim(), role: f.crole.trim(), phone: f.cphone.trim(), email: f.cemail.trim(), primary: !contactsOf(rep, acc.id).length }, true); rep.contacts.push(c); }
-  var o = stamp({ id: uid('opp'), accountId: acc.id, title: f.title.trim() || 'Uniform supply', stage: f.stage, probability: +f.probability, firstOrderValue: num(f.firstOrderValue), annualValue: num(f.annualValue), expectedStart: f.expectedStart.trim(), nextAction: f.nextAction.trim(), nextActionDue: f.nextActionDue || null, wonDate: null, lostReason: '', holdReason: '', holdUntil: null, lastActivityAt: at }, true);
+  var c = null;
+  if (f.cname.trim()) {
+    c = contactsOf(rep, acc.id).filter(function(x){ return x.name.toLowerCase() === f.cname.trim().toLowerCase(); })[0];
+    if (c) { ['role', 'phone', 'email'].forEach(function(k){ if (f['c' + k] && f['c' + k].trim()) c[k] = f['c' + k].trim(); }); stamp(c); }
+    else { c = stamp({ id: uid('con'), accountId: acc.id, name: f.cname.trim(), role: f.crole.trim(), phone: f.cphone.trim(), email: f.cemail.trim(), primary: !contactsOf(rep, acc.id).length }, true); rep.contacts.push(c); }
+  }
+  var o = stamp({ id: uid('opp'), accountId: acc.id, contactId: c ? c.id : null, kind: KINDS.indexOf(f.kind) >= 0 ? f.kind : (acc.type === 'Existing customer' ? 'Existing account' : 'New business'), title: f.title.trim() || 'Uniform supply', stage: f.stage, probability: +f.probability, firstOrderValue: num(f.firstOrderValue), annualValue: num(f.annualValue), expectedStart: f.expectedStart.trim(), nextAction: f.nextAction.trim(), nextActionDue: f.nextActionDue || null, wonDate: null, lostReason: '', holdReason: '', holdUntil: null, lastActivityAt: at }, true);
   logStage(o, null, o.stage);
   rep.opportunities.push(o);
   rep.activities.push({ id: uid('act'), oppId: o.id, accountId: acc.id, type: 'Note', note: f.note.trim() || 'Opportunity created', nextAction: o.nextAction, nextActionDue: o.nextActionDue, at: at, by: who });
@@ -1475,9 +1597,9 @@ function seedRepo(){
 
 /* ---------- export ---------- */
 function exportCSV(){
-  var cols = ['Owner', 'Company', 'Location', 'Sector', 'Type', 'Sage code', 'Staff', 'Main contact', 'Role', 'Phone', 'Email', 'Title', 'Stage', '% chance', '1st order value', 'Annual value', 'Weighted', 'Expected start', 'Next action', 'Due', 'Last activity', 'Created', 'Won on', 'Lost reason'];
+  var cols = ['Owner', 'Company', 'Location', 'Sector', 'Type', 'Sage code', 'Staff', 'Main contact', 'Role', 'Phone', 'Email', 'Enquiry contact', 'Enquiry type', 'Title', 'Stage', '% chance', '1st order value', 'Annual value', 'Weighted', 'Expected start', 'Next action', 'Due', 'Last activity', 'Created', 'Won on', 'Lost reason'];
   var rows = [cols];
-  allOpps().forEach(function(x){ var o = x.o, a = x.acc, c = contactsOf(x.rep, a.id).filter(function(c){ return c.primary; })[0] || contactsOf(x.rep, a.id)[0] || {}; rows.push([x.rep.owner, a.name, a.location, a.sector, a.type, a.sageCode, a.staff, c.name, c.role, c.phone, c.email, o.title, o.stage, o.probability, o.firstOrderValue, o.annualValue, Math.round(weighted(o)), o.expectedStart, o.nextAction, o.nextActionDue, fmtDT(o.lastActivityAt), fmtDate(o.createdAt), o.wonDate, o.lostReason]); });
+  allOpps().forEach(function(x){ var o = x.o, a = x.acc, c = contactsOf(x.rep, a.id).filter(function(c){ return c.primary; })[0] || contactsOf(x.rep, a.id)[0] || {}; var ec = oppContact(x.rep, o); rows.push([x.rep.owner, a.name, a.location, a.sector, a.type, a.sageCode, a.staff, c.name, c.role, c.phone, c.email, ec ? ec.name : '', oppKind(o, a), o.title, o.stage, o.probability, o.firstOrderValue, o.annualValue, Math.round(weighted(o)), o.expectedStart, o.nextAction, o.nextActionDue, fmtDT(o.lastActivityAt), fmtDate(o.createdAt), o.wonDate, o.lostReason]); });
   var csv = rows.map(function(r){ return r.map(function(v){ v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','); }).join('\r\n');
   download('pipeline-' + today() + '.csv', '﻿' + csv, 'text/csv');
 }
