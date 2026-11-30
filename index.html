@@ -9,6 +9,7 @@
 <title>Tibard Sales Pipeline</title>
 <!-- Changelog: 2026-11-09 — fix search boxes losing focus after each character (rep pipeline + directory). -->
 <!-- Changelog: 2026-11-09 — Sage spend import accepts Excel (.xlsx) as well as CSV. -->
+<!-- Changelog: 2026-11-30 — PIN sheet says when this device isn't connected to the shared data (PINs set elsewhere can't match); config saves that hit a conflict now merge user records instead of overwriting the newer remote copy. -->
 <!-- Changelog: 2026-11-23 — any unlocked user can change their own PIN (user chip → "PIN"); current PIN is checked first. -->
 <!-- Changelog: 2026-11-24 — "Last updated" (card age, sort, stale checks, Sales Board last touch) is now the latest of any edit, stage change or timeline entry; Edit deal stage and next-action changes are logged on the timeline (old action kept) and count as activity. -->
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231F3864'/%3E%3Ctext x='16' y='22' font-size='17' font-family='Arial' font-weight='700' text-anchor='middle' fill='%23C9A24B'%3ET%3C/text%3E%3C/svg%3E">
@@ -368,6 +369,26 @@ function mergeRep(local, remote){
   return local;
 }
 
+/* Why: mergeRep only knows rep files. A config conflict used to retry with the whole stale local config, which could silently
+   undo a PIN another device had just changed. Start from the remote copy and re-apply only what changed on this device. */
+function mergeConfig(local, remote, base){
+  base = base || {};
+  var out = JSON.parse(JSON.stringify(remote)), bu = {}, ru = {};
+  (base.users || []).forEach(function(u){ bu[u.key] = JSON.stringify(u); });
+  out.users = out.users || [];
+  out.users.forEach(function(u, i){ ru[u.key] = i; });
+  (local.users || []).forEach(function(u){
+    var changed = !bu[u.key] || bu[u.key] !== JSON.stringify(u);
+    if (!changed) return;
+    if (u.key in ru) out.users[ru[u.key]] = u; else { ru[u.key] = out.users.length; out.users.push(u); }
+  });
+  var localKeys = {}; (local.users || []).forEach(function(u){ localKeys[u.key] = 1; });
+  out.users = out.users.filter(function(u){ return localKeys[u.key] || !bu[u.key]; });
+  Object.keys(local).forEach(function(k){ if (k === 'users' || k === 'updatedAt') return; var lv = JSON.stringify(local[k]); if (lv !== JSON.stringify(base[k])) out[k] = local[k]; });
+  Object.keys(local).forEach(function(k){ delete local[k]; });
+  Object.assign(local, out);
+  return local;
+}
 function pathFor(key){ if (key === 'sage') return S.cfg.sagePath || DEFAULTS.SAGE_PATH; if (key === 'config') return DEFAULTS.CONFIG_PATH; var u = userByKey(key); return u && u.file; }
 function objFor(key){ if (key === 'sage') return S.sage; if (key === 'config') return S.cfg; return S.data[key]; }
 
@@ -379,12 +400,12 @@ function save(key, msg){
     var attempt = function(n){
       return writeFile(path, objFor(key), msg).catch(function(e){
         if (e.conflict && n < 3) {
-          return GH.get(path).then(function(r){ if (!r.missing) { S.shas[path] = r.sha; mergeRep(objFor(key), r.json); } return attempt(n + 1); });
+          return GH.get(path).then(function(r){ if (!r.missing) { S.shas[path] = r.sha; if (key === 'config') mergeConfig(objFor(key), r.json, S.cfgBase); else mergeRep(objFor(key), r.json); } return attempt(n + 1); });
         }
         throw e;
       });
     };
-    return attempt(0).then(function(){ setSync(S.mode === 'github' ? 'ok' : 'local', S.mode === 'github' ? 'saved ' + new Date().toTimeString().slice(0, 5) : 'local only'); toast('Saved'); })
+    return attempt(0).then(function(){ if (key === 'config') S.cfgBase = JSON.parse(JSON.stringify(S.cfg)); setSync(S.mode === 'github' ? 'ok' : 'local', S.mode === 'github' ? 'saved ' + new Date().toTimeString().slice(0, 5) : 'local only'); toast('Saved'); })
       .catch(function(e){ setSync('err', 'save failed'); S.error = e.message; render(); alert('Save failed: ' + e.message); });
   });
   return saveQ;
@@ -395,6 +416,7 @@ function loadAll(){
   setSync(S.mode === 'github' ? 'busy' : 'local', S.mode === 'github' ? 'loading…' : 'local only');
   return readFile(DEFAULTS.CONFIG_PATH, null).then(function(cfg){
     S.cfg = cfg || JSON.parse(JSON.stringify(DEFAULT_CONFIG));
+    S.cfgBase = JSON.parse(JSON.stringify(S.cfg));
     if (!cfg && S.mode === 'local') { LS.set('file.' + DEFAULTS.CONFIG_PATH, JSON.stringify(S.cfg)); }
     var reads = repUsers().map(function(u){
       return readFile(u.file, null).then(function(d){
@@ -1073,8 +1095,15 @@ function fld(label, name, value, type, opts){
 function readForm(root){ var out = {}; (root || $('sb')).querySelectorAll('[data-f]').forEach(function(el){ out[el.getAttribute('data-f')] = el.value; }); return out; }
 
 /* ---------- PIN ---------- */
+/* Why: a device that has lost its token (or cannot reach GitHub) falls back to a local/default users list, so a PIN set on another device is rejected with no clue why. */
+function pinConnWarning(){
+  var st = 'background:#fff4e5;border:1px solid #f0c27a;border-radius:8px;padding:8px 10px;font-size:12px;color:#7a4a00;text-align:left';
+  if (S.mode !== 'github') return '<div style="' + st + '"><b>This device is not connected to the shared data</b> (local only). PINs set on another device will not work here. Open your share link again, or ask the admin for one.</div>';
+  if (S.error) return '<div style="' + st + '"><b>The shared data could not be loaded</b> (' + h(S.error) + '). Your PIN may not be recognised until it reconnects — tap refresh and try again.</div>';
+  return '';
+}
 function openPin(next){
-  openSheet('Enter your PIN', '<div class="pin"><div class="muted">Your PIN identifies you and unlocks your area for editing.</div><input id="pinIn" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"><div class="msg" id="pinMsg"></div><button class="btn btn-gold" onclick="submitPin()">Unlock</button></div>');
+  openSheet('Enter your PIN', '<div class="pin">' + pinConnWarning() + '<div class="muted">Your PIN identifies you and unlocks your area for editing.</div><input id="pinIn" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"><div class="msg" id="pinMsg"></div><button class="btn btn-gold" onclick="submitPin()">Unlock</button></div>');
   S._pinNext = next || null;
   setTimeout(function(){ var i = $('pinIn'); if (i) i.focus(); }, 50);
   $('pinIn').addEventListener('keydown', function(e){ if (e.key === 'Enter') submitPin(); });
@@ -1082,7 +1111,7 @@ function openPin(next){
 function submitPin(){
   var v = $('pinIn').value;
   if (tryPin(v)) { closeSheet(); toast('Unlocked as ' + S.user.name); render(); if (S._pinNext) S._pinNext(); }
-  else { $('pinMsg').textContent = 'PIN not recognised'; $('pinIn').select(); }
+  else { $('pinMsg').textContent = S.mode !== 'github' ? 'PIN not recognised — this device is not connected (see above)' : S.error ? 'PIN not recognised — the shared data could not be loaded (see above)' : 'PIN not recognised'; $('pinIn').select(); }
 }
 
 /* ---------- change own PIN (any unlocked user) ---------- */
