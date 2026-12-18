@@ -7,6 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#1F3864">
 <title>Tibard Sales Pipeline</title>
+<!-- Changelog: 2026-12-18 — Already a Sage customer: when the Sage account opened before the enquiry, the enquiry is flagged (orange badge, timeline note) and set to Existing account; stage untouched. Monthly report leaves those out of pipeline/won/lost/conversion for new-business reps and lists them on their own row. -->
 <!-- Changelog: 2026-12-18 — Saving a company with a Sage code runs the Sage-says-won check straight away, so a Lost enquiry flips to Won (Sage opened date) as soon as the code is added. -->
 <!-- Changelog: 2026-12-18 — Monthly report: enquiry counts in brackets removed from the Pipeline and Won rows (customers only; enquiries remain in the drill-down). -->
 <!-- Changelog: 2026-12-18 — Sage says won: enquiries whose company's Sage account opened after the enquiry and is ordering are marked Won automatically (on load for an unlocked editor, and after a Sage spend upload), matched on Sage code or a confident name match; logged on the timeline. -->
@@ -106,6 +107,7 @@ main{max-width:1180px;margin:0 auto;padding:14px 14px calc(80px + var(--sab))}
 .opp:hover{border-color:var(--steel)}
 .opp .co{font-weight:700;font-size:15px;color:var(--navy)}
 .opp .co .ttl{font-weight:400;color:var(--mut);font-size:13px}
+.kind.sagex{background:#fde8c8;color:#8a4b00}
 .kind{display:inline-block;font-size:10px;font-weight:700;padding:1px 7px;border-radius:9px;background:#dff3f3;color:#0e6b73;vertical-align:middle;white-space:nowrap}
 .kind.new{background:#eef1f6;color:#6b7686}
 .cogrp{margin-bottom:14px}
@@ -516,7 +518,7 @@ function periodRange(p){
   else from = new Date(2000, 0, 1);
   return from.toISOString();
 }
-function oppCreated(o){ return ((o.stageHistory && o.stageHistory[0] && o.stageHistory[0].at) || o.createdAt || '').slice(0, 10); }
+function oppCreated(o){ var h = (o.stageHistory && o.stageHistory[0] && o.stageHistory[0].at || '').slice(0, 10), c = (o.createdAt || '').slice(0, 10); return (h && c) ? (h < c ? h : c) : (h || c); }
 function oppLostAt(o){ var ev = (o.stageHistory || []).filter(function(e){ return e.to === 'Lost'; }); return (ev.length ? ev[ev.length - 1].at : (o.updatedAt || '')).slice(0, 10); }
 /* Sage net sales to date for an account (all years). */
 function sageTotalFor(acc){ var code = (acc && acc.sageCode || '').toUpperCase(); var cu = code && S.sage && S.sage.customers ? S.sage.customers[code] : null; var t = 0; if (cu) Object.keys(cu.spend || {}).forEach(function(k){ t += +cu.spend[k] || 0; }); return t; }
@@ -771,26 +773,38 @@ function sageMatchFor(acc){
 function sageSpendOf(cu){ var s = 0; Object.keys(cu.spend || {}).forEach(function(k){ s += +cu.spend[k] || 0; }); return s; }
 function sweepSageWon(){
   if (!S.sage || !S.sage.customers) return 0;
-  var total = 0, names = [];
+  var total = 0, names = [], flagged = [];
   repUsers().forEach(function(u){
     if (!canEdit(u.key)) return;
     var rep = S.data[u.key], n = 0, at = nowISO();
     (rep.opportunities || []).forEach(function(o){
-      if (o.stage === 'Won') return;
+      var acc0 = accOf(rep, o.accountId); if (o.stage === 'Won' && o.sageExisting) return;
+      if (o.stage === 'Won' && !(acc0.sageCode && sageMatchFor(acc0) && sageMatchFor(acc0).cu.opened && sageMatchFor(acc0).cu.opened <= oppCreated(o))) return;
       var acc = accOf(rep, o.accountId); if (!acc.id) return;
       var m = sageMatchFor(acc); if (!m || !m.cu.opened) return;
       var spend = sageSpendOf(m.cu), created = oppCreated(o);
-      if (!(spend > 0) || !created || m.cu.opened <= created) return;
+      if (!created) return;
+      if (m.cu.opened <= created) {
+        /* Already a Sage customer when the enquiry came in: not new business. Flag it, leave the stage alone. */
+        if (o.sageExisting === m.cu.opened && o.kind === 'Existing account') return;
+        o.sageExisting = m.cu.opened; o.kind = 'Existing account'; o.updatedAt = at; o.updatedBy = 'System';
+        if (!acc.sageCode) { acc.sageCode = m.code; acc.updatedAt = at; }
+        if (acc.type !== 'Existing customer') acc.type = 'Existing customer';
+        rep.activities.push({ id: uid('act'), oppId: o.id, accountId: acc.id, type: 'Note', note: 'Already a Sage customer: account ' + m.code + ' opened ' + fmtDate(m.cu.opened) + ', before this enquiry. Counted as an existing account, not new business.', at: at, by: 'System' });
+        n++; flagged.push(acc.name); return;
+      }
+      if (!(spend > 0)) return;
       var from = o.stage;
-      (o.stageHistory = o.stageHistory || []).push({ at: at, from: from, to: 'Won', by: 'System' });
+      if (!o.stageHistory || !o.stageHistory.length) o.stageHistory = [{ at: o.createdAt || at, from: null, to: from, by: o.createdBy || '' }];
+      o.stageHistory.push({ at: at, from: from, to: 'Won', by: 'System' });
       o.stage = 'Won'; o.wonDate = m.cu.opened; o.wonDateManual = false; o.lostReason = ''; o.updatedAt = at; o.updatedBy = 'System';
       if (!acc.sageCode) { acc.sageCode = m.code; acc.updatedAt = at; }
       rep.activities.push({ id: uid('act'), oppId: o.id, accountId: acc.id, type: 'Note', note: 'Won automatically: Sage account ' + m.code + ' opened ' + fmtDate(m.cu.opened) + ' and ordering (' + money(spend) + ' to date). Was ' + from + (m.by === 'name' ? '; Sage code matched on the company name' : '') + '.', at: at, by: 'System' });
       n++; names.push(acc.name);
     });
-    if (n) { total += n; save(u.key, 'System: ' + n + ' enquir' + (n === 1 ? 'y' : 'ies') + ' won per Sage'); }
+    if (n) { total += n; save(u.key, 'System: Sage check updated ' + n + ' enquir' + (n === 1 ? 'y' : 'ies')); }
   });
-  if (total) { toast(total + ' enquir' + (total === 1 ? 'y' : 'ies') + ' marked Won: Sage shows the account ordering (' + names.slice(0, 3).join(', ') + (names.length > 3 ? '…' : '') + ')', 6000); render(); }
+  if (total) { var bits = []; if (names.length) bits.push(names.length + ' marked Won from Sage (' + names.slice(0, 3).join(', ') + (names.length > 3 ? '…' : '') + ')'); if (flagged.length) bits.push(flagged.length + ' flagged as already a Sage customer (' + flagged.slice(0, 3).join(', ') + (flagged.length > 3 ? '…' : '') + ')'); toast(bits.join(' · '), 7000); render(); }
   return total;
 }
 function logStage(o, from, to){ (o.stageHistory = o.stageHistory || []).push({ at: nowISO(), from: from || null, to: to, by: S.user ? S.user.name : 'Unknown' }); }
@@ -1157,7 +1171,7 @@ function renderRep(key){
 function oppCard(key, x, compact, inGroup){
   var o = x.o, acc = x.acc, c = oppContact(S.data[key], o), kind = oppKind(o, acc);
   return '<div class="opp" onclick="openOpp(\'' + key + '\',\'' + o.id + '\')">' +
-    '<div class="co">' + (inGroup ? '<span class="ttl">' + h(o.title || 'Uniform supply') + '</span>' : h(acc.name) + (acc.sageCode ? ' <code>' + h(acc.sageCode) + '</code>' : '') + (x.n > 1 ? ' <span class="ttl">· ' + h(o.title || '') + '</span>' : '')) + ' ' + kindTag(kind) + '</div>' +
+    '<div class="co">' + (inGroup ? '<span class="ttl">' + h(o.title || 'Uniform supply') + '</span>' : h(acc.name) + (acc.sageCode ? ' <code>' + h(acc.sageCode) + '</code>' : '') + (x.n > 1 ? ' <span class="ttl">· ' + h(o.title || '') + '</span>' : '')) + ' ' + kindTag(kind) + (o.sageExisting ? ' <span class="kind sagex" title="Sage account opened ' + fmtDate(o.sageExisting) + ', before this enquiry">Already a Sage customer</span>' : '') + '</div>' +
     '<div class="val">' + (o.stage === 'Won' ? '<span style="color:var(--green)">' + money(sageTotalFor(acc)) + '</span><small>actual · est ' + (oppValue(o, key) ? moneyK(oppValue(o, key)) : 'TBA') + '</small>' : (oppValue(o, key) ? money(oppValue(o, key)) : '<span class="muted">TBA</span>') + '<small>' + (o.probability != null ? o.probability + '% chance' : '') + '</small>') + '</div>' +
     '<div class="meta"><span class="stg" data-s="' + h(o.stage) + '">' + h(o.stage) + '</span>' + (compact ? '' : '<span>' + h(acc.location || '') + '</span><span>' + h(acc.sector || '') + '</span>' + (c ? '<span>👤 ' + h(c.name) + '</span>' : '')) + '<span>' + rel(touchedAt(o)) + '</span></div>' +
     (o.nextAction || o.nextActionDue ? '<div class="next"><span class="due ' + dueClass(o.nextActionDue) + '">' + (o.nextActionDue ? fmtDate(o.nextActionDue) + ' · ' + dueLabel(o.nextActionDue) : '') + '</span><span>' + h(o.nextAction || '') + '</span></div>' : '') +
@@ -1179,10 +1193,15 @@ function rpShift(n){ var k = rpMonthKey(), d = new Date(+k.slice(0, 4), +k.slice
 function rpVal(x){ return oppValue(x.o, x.repKey); }
 /* Report counts are per customer, not per enquiry (Luke, 18 Dec 2026): two enquiries for the same company
    won in a month count as one win, with the values added together. Groups movements of each kind by account. */
+/* New-business reps (annual value basis) are measured on new business only: enquiries flagged as an existing account
+   are listed on their own row. Account managers (first-order basis) count everything. */
+function rpCounts(x){ return repBasis(x.repKey) === 'first' || !isExisting(x.o, x.acc); }
 function rpAccKey(acc){ return (acc.sageCode || '').trim().toUpperCase() || ('id:' + acc.id); }
 function rpGroups(from, to, repKey){
   var g = { 'new': {}, won: {}, lost: {}, hold: {}, react: {}, prog: {} };
+  var ex = {};
   bdMovements(from, to, repKey).forEach(function(m){
+    if (!rpCounts(m.x)) { if (m.kind === 'new' || m.kind === 'won') { var ek = m.x.repKey + '|' + rpAccKey(m.x.acc), er = ex[ek] || (ex[ek] = { x: m.x, acc: m.x.acc, repKey: m.x.repKey, n: 0, v: 0, at: (m.at || '').slice(0, 10), e: m.e, sage: m.x.acc.sageCode ? sageTotalFor(m.x.acc) : 0, kinds: {} }); er.n++; er.v += rpVal(m.x); er.kinds[m.kind] = 1; } return; }
     var bucket = g[m.kind]; if (!bucket) return;
     var k = m.x.repKey + '|' + rpAccKey(m.x.acc), at = (m.at || '').slice(0, 10), r = bucket[k];
     if (!r) { r = bucket[k] = { x: m.x, acc: m.x.acc, repKey: m.x.repKey, n: 0, v: 0, at: at, e: m.e, sage: m.x.acc.sageCode ? sageTotalFor(m.x.acc) : 0 }; }
@@ -1190,6 +1209,7 @@ function rpGroups(from, to, repKey){
   });
   var out = {};
   Object.keys(g).forEach(function(kind){ out[kind] = Object.keys(g[kind]).map(function(k){ return g[kind][k]; }); });
+  out.existing = Object.keys(ex).map(function(k){ return ex[k]; });
   return out;
 }
 /* Conversion cohort per customer: companies with an enquiry created in the window, won if any of those enquiries is Won now. */
@@ -1197,6 +1217,7 @@ function rpCohort(from, to, repKey){
   var m = {};
   bdOpps().forEach(function(x){
     if (repKey && x.repKey !== repKey) return;
+    if (!rpCounts(x)) return;
     var created = ((x.events[0] && x.events[0].at) || x.o.createdAt || '').slice(0, 10);
     if (!created || created < from || created > to) return;
     var k = x.repKey + '|' + rpAccKey(x.acc), r = m[k] || (m[k] = { x: x, acc: x.acc, repKey: x.repKey, n: 0, v: 0, at: created, won: false, stage: x.o.stage });
@@ -1211,6 +1232,7 @@ function rpStats(from, to, repKey){
   var staleDays = S.cfg.staleDays || 30, g = rpGroups(from, to, repKey), sum = function(a, k){ return a.reduce(function(x, r){ return x + r[k]; }, 0); };
   s.newN = g['new'].length; s.newV = sum(g['new'], 'v'); s.newEnq = sum(g['new'], 'n');
   s.wonN = g.won.length; s.wonV = sum(g.won, 'v'); s.wonEnq = sum(g.won, 'n'); s.wonActual = sum(g.won, 'sage');
+  s.exN = g.existing.length; s.exV = sum(g.existing, 'v');
   s.lostN = g.lost.length; s.lostV = sum(g.lost, 'v'); s.holdN = g.hold.length; s.reactN = g.react.length; s.progN = g.prog.length;
   var co = rpCohort(from, to, repKey); s.leadConv = co.n ? Math.round(100 * co.won / co.n) : null; s.leadsWon = co.won; s.cohortN = co.n;
   repUsers().forEach(function(u){
@@ -1243,6 +1265,7 @@ function rpRows(){
     ['Deferred (on hold)', function(s){ return String(s.holdN); }, 'hold'],
     ['Reactivated', function(s){ return String(s.reactN); }, 'react'],
     ['Moved forward a stage', function(s){ return String(s.progN); }, 'prog'],
+    ['Existing Sage customers enquiring (not counted above)', function(s){ return s.exN ? s.exN + ' · ' + money(s.exV) : '—'; }, 'existing'],
     ['Conversion (customers enquiring in the year, since won)', function(s, isFy){ return !isFy ? '' : s.cohortN ? s.leadsWon + ' of ' + s.cohortN + ' · ' + rpPct(s.leadConv) : '—'; }, 'conv', 'fyOnly'],
     ['Activity', null],
     ['Calls', function(s){ return String(s.calls); }],
@@ -1260,6 +1283,7 @@ function rpDrill(repKey, kind, from, to, label){
     rpCohort(from, to, repKey).rows.forEach(function(r){ rows.push({ x: r.x, repKey: r.repKey, acc: r.acc, at: r.at, v: r.v, n: r.n, note: r.stage }); });
   } else {
     (rpGroups(from, to, repKey)[kind] || []).forEach(function(r){
+      if (kind === 'existing') { rows.push({ x: r.x, repKey: r.repKey, acc: r.acc, at: r.at, v: r.v, n: r.n, note: (r.kinds.won ? 'Won · ' : '') + r.x.o.stage + (r.x.o.sageExisting ? ' · Sage opened ' + fmtDate(r.x.o.sageExisting) : '') }); return; }
       var note = kind === 'won' ? 'Sage spend ' + (r.acc.sageCode ? money(r.sage) : '— (no Sage code)') : kind === 'new' ? r.x.o.stage : (r.e && r.e.from ? r.e.from + ' → ' + r.e.to : (r.e ? r.e.to : ''));
       rows.push({ x: r.x, repKey: r.repKey, acc: r.acc, at: r.at, v: r.v, n: r.n, note: note });
     });
@@ -1319,7 +1343,7 @@ function renderReport(){
     '<button class="btn btn-sm btn-navy" onclick="window.print()">Print / PDF</button></div>';
   html += '<div class="card rphead"><div class="body"><div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap"><img src="' + TIBARD_LOGO + '" alt="Tibard" style="height:34px">' +
     '<div><div style="font-size:18px;font-weight:700;color:var(--navy)">Sales report · ' + h(mr.label) + '</div><div class="muted">' + h(fyr.label) + ' · ' + fmtDate(fyr.from) + ' to ' + fmtDate(fyr.to) + ' · printed ' + fmtDate(today()) + (mr.partial ? ' · month still in progress' : '') + '</div></div></div>' +
-    '<p class="muted" style="margin:10px 0 0">Figures count customers, not enquiries: two enquiries for the same company in a period count once, with their values added. Won, lost and deferred count the month the stage changed; pipeline counts the month the enquiry was created. Estimated spend is the value the rep put on the account (annual, or first order for account managers); actual Sage spend is the account\'s net sales to date from the last Sage spend upload' + (S.sage && S.sage.updatedAt ? ' (' + fmtDate(S.sage.updatedAt) + ')' : '') + '. Pipeline today is as of now, not month end. Tap a figure to see the opportunities behind it.</p></div></div>';
+    '<p class="muted" style="margin:10px 0 0">Figures count customers, not enquiries: two enquiries for the same company in a period count once, with their values added. New-business reps are measured on new business only; enquiries from companies already on Sage are shown on their own row. Won, lost and deferred count the month the stage changed; pipeline counts the month the enquiry was created. Estimated spend is the value the rep put on the account (annual, or first order for account managers); actual Sage spend is the account\'s net sales to date from the last Sage spend upload' + (S.sage && S.sage.updatedAt ? ' (' + fmtDate(S.sage.updatedAt) + ')' : '') + '. Pipeline today is as of now, not month end. Tap a figure to see the opportunities behind it.</p></div></div>';
   var reps = repUsers();
   if (reps.length > 1) html += rpSection(null, mr, fyr);
   html += '<div class="rpgrid">' + reps.map(function(u){ return rpSection(u, mr, fyr); }).join('') + '</div>';
@@ -1440,7 +1464,7 @@ function openOpp(key, id){
   body += '<div class="row" style="margin-bottom:10px;justify-content:space-between"><span class="stg" data-s="' + h(o.stage) + '" style="font-size:12px;padding:4px 10px">' + h(o.stage) + '</span><span class="muted">' + h(rep.owner) + ' · updated ' + rel(touchedAt(o)) + (o.updatedBy ? ' by ' + h(o.updatedBy.split(' ')[0]) : '') + '</span></div>';
   // deal
   body += '<div class="sec"><h3>Opportunity' + (ed ? '<span class="r"><button class="btn btn-sm" onclick="editDeal(\'' + key + '\',\'' + id + '\')">Edit</button></span>' : '') + '</h3><div class="b"><div class="kv">' +
-    kv('Title', o.title) + kv('Type', oppKind(o, acc)) + kv('Contact', (function(c){ return c ? h(c.name) + (c.role ? ' <span class="muted">' + h(c.role) + '</span>' : '') : '—'; })(oppContact(rep, o)), true) + kv('1st order value', money(o.firstOrderValue) + (repBasis(key) === 'first' ? ' <span class="muted">(KPI value)</span>' : ''), true) + kv('Annual value', money(o.annualValue) + (repBasis(key) === 'annual' ? ' <span class="muted">(KPI value)</span>' : ''), true) + kv('% chance', o.probability != null ? o.probability + '%' : '—') + kv('Expected start', o.expectedStart || '—') +
+    kv('Title', o.title) + kv('Type', oppKind(o, acc) + (o.sageExisting ? ' <span class="kind sagex">Already a Sage customer · opened ' + fmtDate(o.sageExisting) + '</span>' : '')) + kv('Contact', (function(c){ return c ? h(c.name) + (c.role ? ' <span class="muted">' + h(c.role) + '</span>' : '') : '—'; })(oppContact(rep, o)), true) + kv('1st order value', money(o.firstOrderValue) + (repBasis(key) === 'first' ? ' <span class="muted">(KPI value)</span>' : ''), true) + kv('Annual value', money(o.annualValue) + (repBasis(key) === 'annual' ? ' <span class="muted">(KPI value)</span>' : ''), true) + kv('% chance', o.probability != null ? o.probability + '%' : '—') + kv('Expected start', o.expectedStart || '—') +
     (o.brief ? '<div class="wide"><b>Brief</b><span>' + h(o.brief) + '</span></div>' : '') +
     (o.stage === 'Won' ? kv('Won on', fmtDate(wonDateOf(o, acc)) + (sageOpenedFor(acc) && !o.wonDateManual ? ' <span class="muted">(Sage account opened)</span>' : ''), true) : '') + (o.stage === 'Lost' ? kv('Lost reason', o.lostReason || '—') : '') + (o.stage === 'On hold' ? kv('Revisit', fmtDate(o.holdUntil || o.nextActionDue)) + kv('Hold reason', o.holdReason || '—') : '') + (o.stage === 'Won' ? kv('Estimate vs actual', (o.annualValue ? money(o.annualValue) + '/yr estimated · ' : 'no estimate · ') + '<b>' + money(sageTotalFor(acc)) + ' invoiced to date</b>' + (o.annualValue ? ' (' + Math.round(100 * sageTotalFor(acc) / o.annualValue) + '%)' : ''), true) + kv('Sage spend', bdSpendLine(acc), true) : '') +
     '<div class="wide"><b>Next action</b><span><span class="due ' + dueClass(o.nextActionDue) + '" style="font-weight:700">' + (o.nextActionDue ? fmtDate(o.nextActionDue) + ' (' + dueLabel(o.nextActionDue) + ')' : 'no date') + '</span> — ' + h(o.nextAction || '—') + '</span></div>' +
