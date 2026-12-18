@@ -7,6 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#1F3864">
 <title>Tibard Sales Pipeline</title>
+<!-- Changelog: 2026-12-18 — Saving a company with a Sage code runs the Sage-says-won check straight away, so a Lost enquiry flips to Won (Sage opened date) as soon as the code is added. -->
 <!-- Changelog: 2026-12-18 — Monthly report: enquiry counts in brackets removed from the Pipeline and Won rows (customers only; enquiries remain in the drill-down). -->
 <!-- Changelog: 2026-12-18 — Sage says won: enquiries whose company's Sage account opened after the enquiry and is ordering are marked Won automatically (on load for an unlocked editor, and after a Sage spend upload), matched on Sage code or a confident name match; logged on the timeline. -->
 <!-- Changelog: 2026-12-18 — Monthly report counts customers, not enquiries: several enquiries for one company in a period count once with values added (pipeline, won, lost, deferred, conversion, month strip, drill-downs). -->
@@ -1544,6 +1545,7 @@ function saveAccount(key, id){
   if (!f.name.trim()) { alert('Company name is required'); return; }
   acc.name = f.name.trim(); acc.location = f.location.trim(); acc.sector = f.sector; acc.type = f.type; acc.staff = num(f.staff); acc.sageCode = f.sageCode.trim().toUpperCase(); acc.website = f.website.trim(); acc.brief = f.brief.trim();
   stamp(acc); save(key, S.user.name + ': edit company ' + acc.name); openOpp(key, id); render();
+  if (acc.sageCode) { var won = sweepSageWon(); if (won) openOpp(key, id); }
 }
 
 /* Merge a duplicate company into another: contacts, opportunities and timeline entries are re-pointed, nothing else changes. */
