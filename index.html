@@ -7,6 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#1F3864">
 <title>Tibard Sales Pipeline</title>
+<!-- Changelog: 2026-12-18 — Monthly report: Won shows the number of distinct accounts when an account has more than one enquiry won; the Sage spend drill-down lists each account once. -->
 <!-- Changelog: 2026-12-18 — Monthly report: tap a figure to list the opportunities behind it; win rate row removed; conversion shown for the year only, count first. -->
 <!-- Changelog: 2026-12-18 — Monthly report: pipeline (tenders) average value row; month strip shows pipeline count, value and average per month (FD request). -->
 <!-- Changelog: 2026-12-18 — Monthly report: won/pipeline month strip fits the card width (all 12 months print). -->
@@ -1131,12 +1132,12 @@ function rpShift(n){ var k = rpMonthKey(), d = new Date(+k.slice(0, 4), +k.slice
 function rpVal(x){ return oppValue(x.o, x.repKey); }
 /* Figures for one rep (or the team when repKey is '') over a date range. */
 function rpStats(from, to, repKey){
-  var s = { newN: 0, newV: 0, wonN: 0, wonV: 0, wonActual: 0, lostN: 0, lostV: 0, holdN: 0, reactN: 0, progN: 0, calls: 0, meetings: 0, quotes: 0, samples: 0, emails: 0, notes: 0, acts: 0, openN: 0, openV: 0, holdNowN: 0, stale: 0, overdue: 0 };
+  var s = { newN: 0, newV: 0, wonN: 0, wonV: 0, wonAccts: 0, wonActual: 0, lostN: 0, lostV: 0, holdN: 0, reactN: 0, progN: 0, calls: 0, meetings: 0, quotes: 0, samples: 0, emails: 0, notes: 0, acts: 0, openN: 0, openV: 0, holdNowN: 0, stale: 0, overdue: 0 };
   var seen = {}, staleDays = S.cfg.staleDays || 30;
   bdMovements(from, to, repKey).forEach(function(m){
     var v = rpVal(m.x);
     if (m.kind === 'new') { s.newN++; s.newV += v; }
-    else if (m.kind === 'won') { s.wonN++; s.wonV += v; var code = (m.x.acc.sageCode || '').toUpperCase(); if (code && !seen[code]) { seen[code] = 1; s.wonActual += sageTotalFor(m.x.acc); } }
+    else if (m.kind === 'won') { s.wonN++; s.wonV += v; var code = (m.x.acc.sageCode || '').toUpperCase() || ('id:' + m.x.acc.id); if (!seen[code]) { seen[code] = 1; s.wonAccts++; if (m.x.acc.sageCode) s.wonActual += sageTotalFor(m.x.acc); } }
     else if (m.kind === 'lost') { s.lostN++; s.lostV += v; }
     else if (m.kind === 'hold') s.holdN++;
     else if (m.kind === 'react') s.reactN++;
@@ -1168,8 +1169,8 @@ function rpRows(){
     ['Business', null],
     ['Pipeline (new enquiries / tenders)', function(s){ return s.newN + ' · ' + money(s.newV); }, 'new'],
     ['Pipeline · average value', function(s){ return s.newN ? money(s.newV / s.newN) : '—'; }, 'new'],
-    ['Won · estimated spend (rep\'s value)', function(s){ return s.wonN + ' · ' + money(s.wonV); }, 'won'],
-    ['Won · actual Sage spend to date (accounts won in the period)', function(s){ return s.wonN ? money(s.wonActual) : '—'; }, 'won'],
+    ['Won · estimated spend (rep\'s value)', function(s){ return s.wonN + ' · ' + money(s.wonV) + (s.wonAccts && s.wonAccts !== s.wonN ? ' (' + s.wonAccts + ' accounts)' : ''); }, 'won'],
+    ['Won · actual Sage spend to date (accounts won in the period)', function(s){ return s.wonN ? money(s.wonActual) + (s.wonAccts > 1 ? ' · ' + s.wonAccts + ' accounts' : '') : '—'; }, 'wonacc'],
     ['Lost', function(s){ return s.lostN + ' · ' + money(s.lostV); }, 'lost'],
     ['Deferred (on hold)', function(s){ return String(s.holdN); }, 'hold'],
     ['Reactivated', function(s){ return String(s.reactN); }, 'react'],
@@ -1187,7 +1188,11 @@ function rpRows(){
 /* Drill-down: the opportunities behind a figure. kind = movement kind, or 'conv' for the leads created in the period. */
 function rpDrill(repKey, kind, from, to, label){
   var rows = [];
-  if (kind === 'conv') {
+  if (kind === 'wonacc') {
+    var seenAcc = {};
+    bdMovements(from, to, repKey).forEach(function(m){ if (m.kind !== 'won') return; var k = (m.x.acc.sageCode || '').toUpperCase() || ('id:' + m.x.acc.id); if (seenAcc[k]) { seenAcc[k].n++; return; } seenAcc[k] = { x: m.x, at: (m.at || '').slice(0, 10), n: 1, sage: sageTotalFor(m.x.acc) }; });
+    Object.keys(seenAcc).forEach(function(k){ var r = seenAcc[k]; rows.push({ x: r.x, at: r.at, note: (r.n > 1 ? r.n + ' enquiries won · ' : '') + (r.x.acc.sageCode ? 'Sage spend ' + money(r.sage) : 'no Sage code'), sage: r.sage }); });
+  } else if (kind === 'conv') {
     bdOpps().forEach(function(x){
       if (repKey && x.repKey !== repKey) return;
       var created = ((x.events[0] && x.events[0].at) || x.o.createdAt || '').slice(0, 10);
@@ -1198,9 +1203,9 @@ function rpDrill(repKey, kind, from, to, label){
     bdMovements(from, to, repKey).forEach(function(m){ if (m.kind === kind) rows.push({ x: m.x, at: (m.at || '').slice(0, 10), note: kind === 'won' ? ('Sage spend ' + money(sageTotalFor(m.x.acc))) : kind === 'new' ? m.x.o.stage : (m.e.from ? m.e.from + ' → ' + m.e.to : m.e.to) }); });
   }
   rows.sort(bdSort(function(r){ return r.at; }, -1));
-  var total = rows.reduce(function(s, r){ return s + rpVal(r.x); }, 0);
-  var html = rows.length ? '<table class="tbl"><thead><tr><th>Date</th>' + (repKey ? '' : '<th>Rep</th>') + '<th>Company</th><th class="num">Value</th><th>Now / note</th></tr></thead><tbody>' +
-    rows.map(function(r){ return '<tr onclick="closeSheet();openOpp(\'' + r.x.repKey + '\',\'' + r.x.o.id + '\')"><td>' + fmtDate(r.at) + '</td>' + (repKey ? '' : '<td>' + h(bdFirst(r.x.rep)) + '</td>') + '<td><div class="cell"><b>' + h(r.x.acc.name) + '</b><small>' + h(r.x.o.title || '') + (r.x.acc.sageCode ? ' · ' + h(r.x.acc.sageCode) : '') + '</small></div></td><td class="num">' + money(rpVal(r.x)) + '</td><td>' + h(r.note) + '</td></tr>'; }).join('') +
+  var total = rows.reduce(function(s, r){ return s + (kind === 'wonacc' ? (r.sage || 0) : rpVal(r.x)); }, 0);
+  var html = rows.length ? '<table class="tbl"><thead><tr><th>Date</th>' + (repKey ? '' : '<th>Rep</th>') + '<th>Company</th><th class="num">' + (kind === 'wonacc' ? 'Sage spend' : 'Value') + '</th><th>Now / note</th></tr></thead><tbody>' +
+    rows.map(function(r){ return '<tr onclick="closeSheet();openOpp(\'' + r.x.repKey + '\',\'' + r.x.o.id + '\')"><td>' + fmtDate(r.at) + '</td>' + (repKey ? '' : '<td>' + h(bdFirst(r.x.rep)) + '</td>') + '<td><div class="cell"><b>' + h(r.x.acc.name) + '</b><small>' + h(r.x.o.title || '') + (r.x.acc.sageCode ? ' · ' + h(r.x.acc.sageCode) : '') + '</small></div></td><td class="num">' + money(kind === 'wonacc' ? r.sage : rpVal(r.x)) + '</td><td>' + h(r.note) + '</td></tr>'; }).join('') +
     '<tr class="tot"><td colspan="' + (repKey ? 2 : 3) + '">' + rows.length + ' total</td><td class="num">' + money(total) + '</td><td></td></tr></tbody></table>' : '<div class="empty">Nothing in this period.</div>';
   openSheet(h((repKey ? bdFirst(userByKey(repKey)) : 'Team') + ' · ' + label), html + '<p class="muted" style="margin:10px 0 0;font-size:12px">' + fmtDate(from) + ' to ' + fmtDate(to) + ' · tap a row to open the opportunity.</p>');
 }
