@@ -7,6 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#1F3864">
 <title>Tibard Sales Pipeline</title>
+<!-- Changelog: 2026-12-18 — Monthly report columns: figures and their headers right-aligned in fixed-width columns, headers in bold navy. -->
 <!-- Changelog: 2026-12-18 — Monthly report: a Report button on the KPIs tab and Sales Board opens a printable page with every rep's results for a chosen month (default last month) next to the financial year to date (Feb–Jan; the January report covers the full year), a won/pipeline strip by month, Print/PDF and Copy as text. -->
 <!-- Changelog: 2026-12-02 — Brief/narrative is now per enquiry (blank on a new enquiry for an existing company; company brief kept separately). Per-rep KPI value basis: 1st order value for account managers (Settings → Users), annual for others. "Weighted" renamed Forecast and moved off headline figures: cards, tiles and tables show the full value with % chance beside it. -->
 <!-- Changelog: 2026-11-09 — fix search boxes losing focus after each character (rep pipeline + directory). -->
@@ -205,9 +206,9 @@ code{font-family:Consolas,monospace;font-size:12.5px;background:#eef1f6;padding:
 .tbl tr.tot td{font-weight:700;background:#f7f9fc;border-top:2px solid var(--line)}
 .tbl tr.dim td{color:#aab2bf}
 .tbl .cell{line-height:1.25}.tbl .cell b{display:block;color:var(--navy)}.tbl .cell small{color:var(--mut)}
-.rptbl td:first-child{color:var(--txt)}.rptbl tr.rpgrp td{background:#f7f9fc;font-size:10.5px;text-transform:uppercase;letter-spacing:.4px;color:var(--mut);font-weight:700;padding:6px 10px}.rptbl th.num,.rptbl td.num{min-width:120px}.rpstrip td,.rpstrip th{padding:4px 6px;font-size:11px}.rpstrip small{color:var(--mut)}.dimtxt{color:#aab2bf}
-.rpgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}.rpgrid .card{margin-bottom:0}.rpgrid .rptbl th.num,.rpgrid .rptbl td.num{min-width:90px}@media(max-width:900px){.rpgrid{grid-template-columns:1fr}}
-@media print{header,nav.tabs,.fab,.banner,.noprint,#toast{display:none!important}body{background:#fff}main{max-width:none;padding:0}.card{box-shadow:none;border-color:#ccd}.rpsec{margin-bottom:8px;break-inside:avoid;page-break-inside:avoid}.rpgrid{grid-template-columns:1fr 1fr;gap:8px}.tbl{font-size:10px}.tbl td,.tbl th{padding:3px 6px}.rptbl th.num,.rptbl td.num{min-width:70px}.rphead .body{padding:6px 10px}.card h2{padding:7px 10px;font-size:12px}}
+.rptbl{table-layout:fixed}.rptbl td:first-child{color:var(--txt)}.rptbl tr.rpgrp td{background:#eef2f8;font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--navy);font-weight:700;padding:6px 10px}.rptbl th{font-size:12px;color:var(--navy);font-weight:700;background:#e8ecf3;white-space:normal;line-height:1.2;vertical-align:bottom}.rptbl th.num{text-align:right}.rptbl th.num,.rptbl td.num{width:180px;min-width:0}.rpstrip th{color:var(--navy);font-weight:700}.rpstrip td,.rpstrip th{padding:4px 6px;font-size:11px}.rpstrip small{color:var(--mut)}.dimtxt{color:#aab2bf}
+.rpgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}.rpgrid .card{margin-bottom:0}.rpgrid .rptbl th.num,.rpgrid .rptbl td.num{width:130px}@media(max-width:900px){.rpgrid{grid-template-columns:1fr}}
+@media print{header,nav.tabs,.fab,.banner,.noprint,#toast{display:none!important}body{background:#fff}main{max-width:none;padding:0}.card{box-shadow:none;border-color:#ccd}.rpsec{margin-bottom:8px;break-inside:avoid;page-break-inside:avoid}.rpgrid{grid-template-columns:1fr 1fr;gap:8px}.tbl{font-size:10px}.tbl td,.tbl th{padding:3px 6px}.rptbl th.num,.rptbl td.num{width:90px}.rphead .body{padding:6px 10px}.card h2{padding:7px 10px;font-size:12px}}
 .kpi.hold .v{color:#b7791f}.kpi.good .v{color:var(--green)}
 .mv{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:12px}
 .mv .m{border-radius:10px;padding:10px 12px;color:#fff;cursor:pointer;opacity:.92}
@@ -1202,13 +1203,13 @@ function rpMonthStrip(fyr, repKey){
 function rpSection(u, mr, fyr){
   var repKey = u ? u.key : '', name = u ? u.name : 'Team', sub = u ? ((u.role ? u.role + ' · ' : '') + basisLabel(repKey) + ' value') : 'all reps · each rep on their own value basis';
   var a = rpStats(mr.from, mr.to, repKey), b = rpStats(fyr.from, fyr.to, repKey);
-  var html = '<div class="card rpsec' + (u ? '' : ' rpteam') + '"><h2>' + h(name) + ' <span class="r">' + h(sub) + '</span></h2><div style="overflow-x:auto"><table class="tbl plain rptbl"><thead><tr><th></th><th class="num">' + h(mr.label) + (mr.partial ? ' (to date)' : '') + '</th><th class="num">' + h(fyr.label) + '</th></tr></thead><tbody>';
+  var html = '<div class="card rpsec' + (u ? '' : ' rpteam') + '"><h2>' + h(name) + ' <span class="r">' + h(sub) + '</span></h2><div style="overflow-x:auto"><table class="tbl plain rptbl"><thead><tr><th></th><th class="num">' + h(mr.label) + (mr.partial ? '<br>(to date)' : '') + '</th><th class="num">FY ' + h(fyr.fy) + '<br>' + (fyr.full ? 'full year' : 'to date') + '</th></tr></thead><tbody>';
   rpRows().forEach(function(r){
     if (!r[1]) { html += '<tr class="rpgrp"><td colspan="3">' + h(r[0]) + '</td></tr>'; return; }
     html += '<tr><td>' + h(r[0]) + '</td><td class="num">' + h(r[1](a)) + '</td><td class="num">' + h(r[1](b)) + '</td></tr>';
   });
   html += '<tr class="rpgrp"><td colspan="3">Pipeline today</td></tr>';
-  rpNowRows().forEach(function(r){ html += '<tr><td>' + h(r[0]) + '</td><td class="num" colspan="2" style="text-align:left">' + h(r[1](a)) + '</td></tr>'; });
+  rpNowRows().forEach(function(r){ html += '<tr><td>' + h(r[0]) + '</td><td class="num">' + h(r[1](a)) + '</td><td class="num"></td></tr>'; });
   html += '</tbody></table></div><div class="body" style="padding-top:6px">' + rpMonthStrip(fyr, repKey) + '</div></div>';
   return html;
 }
