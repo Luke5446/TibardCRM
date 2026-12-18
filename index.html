@@ -7,6 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#1F3864">
 <title>Tibard Sales Pipeline</title>
+<!-- Changelog: 2026-12-18 — Monthly report: pipeline (tenders) average value row; month strip shows pipeline count, value and average per month (FD request). -->
 <!-- Changelog: 2026-12-18 — Monthly report: won/pipeline month strip fits the card width (all 12 months print). -->
 <!-- Changelog: 2026-12-18 — Monthly report: Won rows labelled "estimated spend (rep's value)" and "actual Sage spend to date". -->
 <!-- Changelog: 2026-12-18 — Monthly report columns: figures and their headers right-aligned in fixed-width columns, headers in bold navy. -->
@@ -208,7 +209,7 @@ code{font-family:Consolas,monospace;font-size:12.5px;background:#eef1f6;padding:
 .tbl tr.tot td{font-weight:700;background:#f7f9fc;border-top:2px solid var(--line)}
 .tbl tr.dim td{color:#aab2bf}
 .tbl .cell{line-height:1.25}.tbl .cell b{display:block;color:var(--navy)}.tbl .cell small{color:var(--mut)}
-.rptbl{table-layout:fixed}.rptbl td:first-child{color:var(--txt)}.rptbl tr.rpgrp td{background:#eef2f8;font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--navy);font-weight:700;padding:6px 10px}.rptbl th{font-size:12px;color:var(--navy);font-weight:700;background:#e8ecf3;white-space:normal;line-height:1.2;vertical-align:bottom}.rptbl th.num{text-align:right}.rptbl th.num,.rptbl td.num{width:180px;min-width:0}.rpstrip th{color:var(--navy);font-weight:700}.rpstrip{table-layout:fixed;width:100%}.rpstrip td,.rpstrip th{padding:3px 2px;font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:clip}.rpstrip th:first-child,.rpstrip td:first-child{width:52px;text-align:left}.rpstrip th.num{text-align:right}.rpstrip small{color:var(--mut);font-size:9px}.rpstrip b{font-size:11px}.dimtxt{color:#aab2bf}
+.rptbl{table-layout:fixed}.rptbl td:first-child{color:var(--txt)}.rptbl tr.rpgrp td{background:#eef2f8;font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--navy);font-weight:700;padding:6px 10px}.rptbl th{font-size:12px;color:var(--navy);font-weight:700;background:#e8ecf3;white-space:normal;line-height:1.2;vertical-align:bottom}.rptbl th.num{text-align:right}.rptbl th.num,.rptbl td.num{width:180px;min-width:0}.rpstrip th{color:var(--navy);font-weight:700}.rpstrip{table-layout:fixed;width:100%}.rpstrip td,.rpstrip th{padding:3px 2px;font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:clip}.rpstrip th:first-child,.rpstrip td:first-child{width:58px;text-align:left}.rpstrip th.num{text-align:right}.rpstrip small{color:var(--mut);font-size:9px}.rpstrip b{font-size:11px}.dimtxt{color:#aab2bf}
 .rpgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}.rpgrid .card{margin-bottom:0}.rpgrid .rptbl th.num,.rpgrid .rptbl td.num{width:130px}@media(max-width:900px){.rpgrid{grid-template-columns:1fr}}
 @media print{header,nav.tabs,.fab,.banner,.noprint,#toast{display:none!important}body{background:#fff}main{max-width:none;padding:0}.card{box-shadow:none;border-color:#ccd}.rpsec{margin-bottom:8px;break-inside:avoid;page-break-inside:avoid}.rpgrid{grid-template-columns:1fr 1fr;gap:8px}.tbl{font-size:10px}.tbl td,.tbl th{padding:3px 6px}.rptbl th.num,.rptbl td.num{width:76px}.rptbl td:first-child{font-size:9.5px}.rphead .body{padding:6px 10px}.card h2{padding:7px 10px;font-size:12px}.rpstrip td,.rpstrip th{font-size:8.5px;padding:2px 1px}.rpstrip small{font-size:7.5px}.rpstrip b{font-size:9px}.card [style*='overflow-x']{overflow:visible!important}}
 .kpi.hold .v{color:#b7791f}.kpi.good .v{color:var(--green)}
@@ -1164,7 +1165,8 @@ function rpPct(n){ return n == null ? '—' : n + '%'; }
 function rpRows(){
   return [
     ['Business', null],
-    ['Pipeline (new enquiries)', function(s){ return s.newN + ' · ' + money(s.newV); }],
+    ['Pipeline (new enquiries / tenders)', function(s){ return s.newN + ' · ' + money(s.newV); }],
+    ['Pipeline · average value', function(s){ return s.newN ? money(s.newV / s.newN) : '—'; }],
     ['Won · estimated spend (rep\'s value)', function(s){ return s.wonN + ' · ' + money(s.wonV); }],
     ['Won · actual Sage spend to date', function(s){ return s.wonN ? money(s.wonActual) : '—'; }],
     ['Lost', function(s){ return s.lostN + ' · ' + money(s.lostV); }],
@@ -1192,15 +1194,16 @@ function rpNowRows(){
 }
 /* Won by month across the FY: count and value per month for a rep or the team. */
 function rpMonthStrip(fyr, repKey){
-  var keys = bdMonthsIn(fyr.from, fyr.to), cells = '', vals = '';
+  var keys = bdMonthsIn(fyr.from, fyr.to), won = '', pipe = '', avg = '';
+  var cell = function(n, v){ return '<td class="num">' + (n ? '<b>' + n + '</b><br><small>' + moneyK(v) + '</small>' : '<span class="dimtxt">0</span>') + '</td>'; };
   keys.forEach(function(k){
-    var r = rpMonthRange(k), oc = { n: 0, v: 0 }, nw = 0;
-    bdMovements(r.from, r.to, repKey).forEach(function(m){ if (m.kind === 'won') { oc.n++; oc.v += rpVal(m.x); } else if (m.kind === 'new') nw++; });
-    cells += '<td class="num">' + (oc.n ? '<b>' + oc.n + '</b><br><small>' + moneyK(oc.v) + '</small>' : '<span class="dimtxt">0</span>') + '</td>';
-    vals += '<td class="num">' + (nw || '<span class="dimtxt">0</span>') + '</td>';
+    var r = rpMonthRange(k), w = { n: 0, v: 0 }, p = { n: 0, v: 0 };
+    bdMovements(r.from, r.to, repKey).forEach(function(m){ var v = rpVal(m.x); if (m.kind === 'won') { w.n++; w.v += v; } else if (m.kind === 'new') { p.n++; p.v += v; } });
+    pipe += cell(p.n, p.v); won += cell(w.n, w.v);
+    avg += '<td class="num">' + (p.n ? '<small>' + moneyK(p.v / p.n) + '</small>' : '<span class="dimtxt">—</span>') + '</td>';
   });
   return '<div style="overflow-x:auto"><table class="tbl plain rpstrip"><thead><tr><th></th>' + keys.map(function(k){ return '<th class="num">' + h(bdMonthLabel(k).slice(0, 3)) + '</th>'; }).join('') + '</tr></thead><tbody>' +
-    '<tr><td>Won</td>' + cells + '</tr><tr><td>Pipeline</td>' + vals + '</tr></tbody></table></div>';
+    '<tr><td>Pipeline</td>' + pipe + '</tr><tr><td>Avg value</td>' + avg + '</tr><tr><td>Won</td>' + won + '</tr></tbody></table></div>';
 }
 function rpSection(u, mr, fyr){
   var repKey = u ? u.key : '', name = u ? u.name : 'Team', sub = u ? ((u.role ? u.role + ' · ' : '') + basisLabel(repKey) + ' value') : 'all reps · each rep on their own value basis';
