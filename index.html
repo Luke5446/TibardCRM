@@ -7,6 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#1F3864">
 <title>Tibard Sales Pipeline</title>
+<!-- Changelog: 2026-12-18 — Monthly report: won/pipeline month strip fits the card width (all 12 months print). -->
 <!-- Changelog: 2026-12-18 — Monthly report: Won rows labelled "estimated spend (rep's value)" and "actual Sage spend to date". -->
 <!-- Changelog: 2026-12-18 — Monthly report columns: figures and their headers right-aligned in fixed-width columns, headers in bold navy. -->
 <!-- Changelog: 2026-12-18 — Monthly report: a Report button on the KPIs tab and Sales Board opens a printable page with every rep's results for a chosen month (default last month) next to the financial year to date (Feb–Jan; the January report covers the full year), a won/pipeline strip by month, Print/PDF and Copy as text. -->
@@ -207,9 +208,9 @@ code{font-family:Consolas,monospace;font-size:12.5px;background:#eef1f6;padding:
 .tbl tr.tot td{font-weight:700;background:#f7f9fc;border-top:2px solid var(--line)}
 .tbl tr.dim td{color:#aab2bf}
 .tbl .cell{line-height:1.25}.tbl .cell b{display:block;color:var(--navy)}.tbl .cell small{color:var(--mut)}
-.rptbl{table-layout:fixed}.rptbl td:first-child{color:var(--txt)}.rptbl tr.rpgrp td{background:#eef2f8;font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--navy);font-weight:700;padding:6px 10px}.rptbl th{font-size:12px;color:var(--navy);font-weight:700;background:#e8ecf3;white-space:normal;line-height:1.2;vertical-align:bottom}.rptbl th.num{text-align:right}.rptbl th.num,.rptbl td.num{width:180px;min-width:0}.rpstrip th{color:var(--navy);font-weight:700}.rpstrip td,.rpstrip th{padding:4px 6px;font-size:11px}.rpstrip small{color:var(--mut)}.dimtxt{color:#aab2bf}
+.rptbl{table-layout:fixed}.rptbl td:first-child{color:var(--txt)}.rptbl tr.rpgrp td{background:#eef2f8;font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--navy);font-weight:700;padding:6px 10px}.rptbl th{font-size:12px;color:var(--navy);font-weight:700;background:#e8ecf3;white-space:normal;line-height:1.2;vertical-align:bottom}.rptbl th.num{text-align:right}.rptbl th.num,.rptbl td.num{width:180px;min-width:0}.rpstrip th{color:var(--navy);font-weight:700}.rpstrip{table-layout:fixed;width:100%}.rpstrip td,.rpstrip th{padding:3px 2px;font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:clip}.rpstrip th:first-child,.rpstrip td:first-child{width:52px;text-align:left}.rpstrip th.num{text-align:right}.rpstrip small{color:var(--mut);font-size:9px}.rpstrip b{font-size:11px}.dimtxt{color:#aab2bf}
 .rpgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}.rpgrid .card{margin-bottom:0}.rpgrid .rptbl th.num,.rpgrid .rptbl td.num{width:130px}@media(max-width:900px){.rpgrid{grid-template-columns:1fr}}
-@media print{header,nav.tabs,.fab,.banner,.noprint,#toast{display:none!important}body{background:#fff}main{max-width:none;padding:0}.card{box-shadow:none;border-color:#ccd}.rpsec{margin-bottom:8px;break-inside:avoid;page-break-inside:avoid}.rpgrid{grid-template-columns:1fr 1fr;gap:8px}.tbl{font-size:10px}.tbl td,.tbl th{padding:3px 6px}.rptbl th.num,.rptbl td.num{width:90px}.rphead .body{padding:6px 10px}.card h2{padding:7px 10px;font-size:12px}}
+@media print{header,nav.tabs,.fab,.banner,.noprint,#toast{display:none!important}body{background:#fff}main{max-width:none;padding:0}.card{box-shadow:none;border-color:#ccd}.rpsec{margin-bottom:8px;break-inside:avoid;page-break-inside:avoid}.rpgrid{grid-template-columns:1fr 1fr;gap:8px}.tbl{font-size:10px}.tbl td,.tbl th{padding:3px 6px}.rptbl th.num,.rptbl td.num{width:76px}.rptbl td:first-child{font-size:9.5px}.rphead .body{padding:6px 10px}.card h2{padding:7px 10px;font-size:12px}.rpstrip td,.rpstrip th{font-size:8.5px;padding:2px 1px}.rpstrip small{font-size:7.5px}.rpstrip b{font-size:9px}.card [style*='overflow-x']{overflow:visible!important}}
 .kpi.hold .v{color:#b7791f}.kpi.good .v{color:var(--green)}
 .mv{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:12px}
 .mv .m{border-radius:10px;padding:10px 12px;color:#fff;cursor:pointer;opacity:.92}
@@ -1198,7 +1199,7 @@ function rpMonthStrip(fyr, repKey){
     cells += '<td class="num">' + (oc.n ? '<b>' + oc.n + '</b><br><small>' + moneyK(oc.v) + '</small>' : '<span class="dimtxt">0</span>') + '</td>';
     vals += '<td class="num">' + (nw || '<span class="dimtxt">0</span>') + '</td>';
   });
-  return '<div style="overflow-x:auto"><table class="tbl plain rpstrip"><thead><tr><th></th>' + keys.map(function(k){ return '<th class="num">' + h(bdMonthLabel(k)) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+  return '<div style="overflow-x:auto"><table class="tbl plain rpstrip"><thead><tr><th></th>' + keys.map(function(k){ return '<th class="num">' + h(bdMonthLabel(k).slice(0, 3)) + '</th>'; }).join('') + '</tr></thead><tbody>' +
     '<tr><td>Won</td>' + cells + '</tr><tr><td>Pipeline</td>' + vals + '</tr></tbody></table></div>';
 }
 function rpSection(u, mr, fyr){
