@@ -7,6 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#1F3864">
 <title>Tibard Sales Pipeline</title>
+<!-- Changelog: 2026-12-18 — Monthly report: enquiry counts in brackets removed from the Pipeline and Won rows (customers only; enquiries remain in the drill-down). -->
 <!-- Changelog: 2026-12-18 — Sage says won: enquiries whose company's Sage account opened after the enquiry and is ordering are marked Won automatically (on load for an unlocked editor, and after a Sage spend upload), matched on Sage code or a confident name match; logged on the timeline. -->
 <!-- Changelog: 2026-12-18 — Monthly report counts customers, not enquiries: several enquiries for one company in a period count once with values added (pipeline, won, lost, deferred, conversion, month strip, drill-downs). -->
 <!-- Changelog: 2026-12-18 — Monthly report: tap a figure to list the opportunities behind it; win rate row removed; conversion shown for the year only, count first. -->
@@ -1233,9 +1234,9 @@ function rpPct(n){ return n == null ? '—' : n + '%'; }
 function rpRows(){
   return [
     ['Business', null],
-    ['Pipeline (new customers enquiring / tenders)', function(s){ return s.newN + ' · ' + money(s.newV) + (s.newEnq > s.newN ? ' (' + s.newEnq + ' enquiries)' : ''); }, 'new'],
+    ['Pipeline (new customers enquiring / tenders)', function(s){ return s.newN + ' · ' + money(s.newV); }, 'new'],
     ['Pipeline · average value per customer', function(s){ return s.newN ? money(s.newV / s.newN) : '—'; }, 'new'],
-    ['Won · estimated spend (rep\'s value)', function(s){ return s.wonN + ' · ' + money(s.wonV) + (s.wonEnq > s.wonN ? ' (' + s.wonEnq + ' enquiries)' : ''); }, 'won'],
+    ['Won · estimated spend (rep\'s value)', function(s){ return s.wonN + ' · ' + money(s.wonV); }, 'won'],
     ['Won · actual Sage spend to date (customers won in the period)', function(s){ return s.wonN ? money(s.wonActual) : '—'; }, 'won'],
     ['Lost', function(s){ return s.lostN + ' · ' + money(s.lostV); }, 'lost'],
     ['Deferred (on hold)', function(s){ return String(s.holdN); }, 'hold'],
