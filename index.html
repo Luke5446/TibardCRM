@@ -7,6 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#1F3864">
 <title>Tibard Sales Pipeline</title>
+<!-- Changelog: 2026-12-18 — Sage says won: enquiries whose company's Sage account opened after the enquiry and is ordering are marked Won automatically (on load for an unlocked editor, and after a Sage spend upload), matched on Sage code or a confident name match; logged on the timeline. -->
 <!-- Changelog: 2026-12-18 — Monthly report counts customers, not enquiries: several enquiries for one company in a period count once with values added (pipeline, won, lost, deferred, conversion, month strip, drill-downs). -->
 <!-- Changelog: 2026-12-18 — Monthly report: tap a figure to list the opportunities behind it; win rate row removed; conversion shown for the year only, count first. -->
 <!-- Changelog: 2026-12-18 — Monthly report: pipeline (tenders) average value row; month strip shows pipeline count, value and average per month (FD request). -->
@@ -744,6 +745,50 @@ function sweepStale(){
     if (n) { total += n; save(u.key, 'System: closed ' + n + ' inactive opportunit' + (n === 1 ? 'y' : 'ies')); }
   });
   if (total) { toast(total + ' inactive opportunit' + (total === 1 ? 'y' : 'ies') + ' closed as Lost (no update for ' + days + ' days)', 5000); render(); }
+  return total;
+}
+/* Sage says the customer is ordering: any enquiry not yet Won whose company's Sage account was opened AFTER the
+   enquiry was created and has spend is marked Won automatically (Luke, 18 Dec 2026). Matched on the company's Sage
+   code, or, when it has none, on a confident name match (CRM name = start of the Sage name, 5+ letters, one hit);
+   a name match also fills in the company's Sage code. Logged on the timeline; a rep can change the stage back. */
+function sageNorm(s){ return String(s || '').toLowerCase().replace(/&/g, 'and').replace(/\b(ltd|limited|plc|llp|uk|the|group|holdings|co)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim(); }
+function sageNameIndex(){
+  if (sageNameIndex._c && sageNameIndex._src === S.sage) return sageNameIndex._c;
+  var ix = []; if (S.sage && S.sage.customers) Object.keys(S.sage.customers).forEach(function(code){ var n = sageNorm(S.sage.customers[code].name); if (n.length >= 5) ix.push({ code: code, n: n }); });
+  sageNameIndex._c = ix; sageNameIndex._src = S.sage; return ix;
+}
+function sageMatchFor(acc){
+  if (!S.sage || !S.sage.customers) return null;
+  var code = (acc.sageCode || '').trim().toUpperCase();
+  if (code) return S.sage.customers[code] ? { code: code, cu: S.sage.customers[code], by: 'code' } : null;
+  var n = sageNorm(acc.name); if (n.length < 5) return null;
+  var hits = sageNameIndex().filter(function(e){ return e.n === n || e.n.indexOf(n + ' ') === 0; });
+  if (hits.length !== 1) return null;
+  return { code: hits[0].code, cu: S.sage.customers[hits[0].code], by: 'name' };
+}
+function sageSpendOf(cu){ var s = 0; Object.keys(cu.spend || {}).forEach(function(k){ s += +cu.spend[k] || 0; }); return s; }
+function sweepSageWon(){
+  if (!S.sage || !S.sage.customers) return 0;
+  var total = 0, names = [];
+  repUsers().forEach(function(u){
+    if (!canEdit(u.key)) return;
+    var rep = S.data[u.key], n = 0, at = nowISO();
+    (rep.opportunities || []).forEach(function(o){
+      if (o.stage === 'Won') return;
+      var acc = accOf(rep, o.accountId); if (!acc.id) return;
+      var m = sageMatchFor(acc); if (!m || !m.cu.opened) return;
+      var spend = sageSpendOf(m.cu), created = oppCreated(o);
+      if (!(spend > 0) || !created || m.cu.opened <= created) return;
+      var from = o.stage;
+      (o.stageHistory = o.stageHistory || []).push({ at: at, from: from, to: 'Won', by: 'System' });
+      o.stage = 'Won'; o.wonDate = m.cu.opened; o.wonDateManual = false; o.lostReason = ''; o.updatedAt = at; o.updatedBy = 'System';
+      if (!acc.sageCode) { acc.sageCode = m.code; acc.updatedAt = at; }
+      rep.activities.push({ id: uid('act'), oppId: o.id, accountId: acc.id, type: 'Note', note: 'Won automatically: Sage account ' + m.code + ' opened ' + fmtDate(m.cu.opened) + ' and ordering (' + money(spend) + ' to date). Was ' + from + (m.by === 'name' ? '; Sage code matched on the company name' : '') + '.', at: at, by: 'System' });
+      n++; names.push(acc.name);
+    });
+    if (n) { total += n; save(u.key, 'System: ' + n + ' enquir' + (n === 1 ? 'y' : 'ies') + ' won per Sage'); }
+  });
+  if (total) { toast(total + ' enquir' + (total === 1 ? 'y' : 'ies') + ' marked Won: Sage shows the account ordering (' + names.slice(0, 3).join(', ') + (names.length > 3 ? '…' : '') + ')', 6000); render(); }
   return total;
 }
 function logStage(o, from, to){ (o.stageHistory = o.stageHistory || []).push({ at: nowISO(), from: from || null, to: to, by: S.user ? S.user.name : 'Unknown' }); }
@@ -1737,7 +1782,7 @@ function importSageCSV(){
     });
     sage.source = inp.files[0].name; sage.fyStartMonth = S.cfg.fyStartMonth || 2;
     S.sage = sage;
-    return save('sage', S.user.name + ': Sage spend from ' + inp.files[0].name).then(function(){ var msg = n + ' rows applied' + (bad ? ', ' + bad + ' skipped' : '') + (ci.opened >= 0 ? ' · ' + opened + ' opened dates' : ''); toast(msg, 4000); if (badOpened.length) alert(msg + '.\n\nSome Opened values could not be read, e.g. "' + badOpened.join('", "') + '". Format the column as a date (dd/mm/yyyy) before saving the CSV.'); openSettings(); render(); });
+    return save('sage', S.user.name + ': Sage spend from ' + inp.files[0].name).then(function(){ sweepSageWon(); var msg = n + ' rows applied' + (bad ? ', ' + bad + ' skipped' : '') + (ci.opened >= 0 ? ' · ' + opened + ' opened dates' : ''); toast(msg, 4000); if (badOpened.length) alert(msg + '.\n\nSome Opened values could not be read, e.g. "' + badOpened.join('", "') + '". Format the column as a date (dd/mm/yyyy) before saving the CSV.'); openSettings(); render(); });
   }).catch(function(e){ alert('Import failed: ' + e.message); });
 }
 
@@ -1823,7 +1868,7 @@ function boot(){
   $('refreshBtn').onclick = function(){ S.data = {}; loadAll().then(render); };
   $('settingsBtn').onclick = openSettingsGuarded;
   render();
-  loadAll().then(function(){ restoreUser(); if (S.user && !userByKey(S.user.key)) S.user = null; render(); if (S.user) sweepStale(); });
+  loadAll().then(function(){ restoreUser(); if (S.user && !userByKey(S.user.key)) S.user = null; render(); if (S.user) { sweepStale(); sweepSageWon(); } });
   setInterval(function(){ if (S.mode === 'github' && !document.hidden && !$('ovRoot').innerHTML) { S.data = {}; loadAll().then(render); } }, DEFAULTS.REFRESH_MS);
   document.addEventListener('visibilitychange', function(){ if (!document.hidden && S.mode === 'github' && !$('ovRoot').innerHTML) { S.data = {}; loadAll().then(render); } });
   document.addEventListener('keydown', function(e){ if (e.key === 'Escape') closeSheet(); });
