@@ -7,6 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#1F3864">
 <title>Tibard Sales Pipeline</title>
+<!-- Changelog: 2026-12-18 — Monthly report: Won rows labelled "estimated spend (rep's value)" and "actual Sage spend to date". -->
 <!-- Changelog: 2026-12-18 — Monthly report columns: figures and their headers right-aligned in fixed-width columns, headers in bold navy. -->
 <!-- Changelog: 2026-12-18 — Monthly report: a Report button on the KPIs tab and Sales Board opens a printable page with every rep's results for a chosen month (default last month) next to the financial year to date (Feb–Jan; the January report covers the full year), a won/pipeline strip by month, Print/PDF and Copy as text. -->
 <!-- Changelog: 2026-12-02 — Brief/narrative is now per enquiry (blank on a new enquiry for an existing company; company brief kept separately). Per-rep KPI value basis: 1st order value for account managers (Settings → Users), annual for others. "Weighted" renamed Forecast and moved off headline figures: cards, tiles and tables show the full value with % chance beside it. -->
@@ -1163,8 +1164,8 @@ function rpRows(){
   return [
     ['Business', null],
     ['Pipeline (new enquiries)', function(s){ return s.newN + ' · ' + money(s.newV); }],
-    ['Won', function(s){ return s.wonN + ' · ' + money(s.wonV); }],
-    ['Won · Sage spend to date', function(s){ return s.wonN ? money(s.wonActual) : '—'; }],
+    ['Won · estimated spend (rep\'s value)', function(s){ return s.wonN + ' · ' + money(s.wonV); }],
+    ['Won · actual Sage spend to date', function(s){ return s.wonN ? money(s.wonActual) : '—'; }],
     ['Lost', function(s){ return s.lostN + ' · ' + money(s.lostV); }],
     ['Deferred (on hold)', function(s){ return String(s.holdN); }],
     ['Reactivated', function(s){ return String(s.reactN); }],
@@ -1226,7 +1227,7 @@ function renderReport(){
     '<button class="btn btn-sm btn-navy" onclick="window.print()">Print / PDF</button></div>';
   html += '<div class="card rphead"><div class="body"><div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap"><img src="' + TIBARD_LOGO + '" alt="Tibard" style="height:34px">' +
     '<div><div style="font-size:18px;font-weight:700;color:var(--navy)">Sales report · ' + h(mr.label) + '</div><div class="muted">' + h(fyr.label) + ' · ' + fmtDate(fyr.from) + ' to ' + fmtDate(fyr.to) + ' · printed ' + fmtDate(today()) + (mr.partial ? ' · month still in progress' : '') + '</div></div></div>' +
-    '<p class="muted" style="margin:10px 0 0">Won, lost and deferred count the month the stage changed; pipeline counts enquiries in the month they were created. Sage spend is the account\'s net sales to date from the last Sage spend upload' + (S.sage && S.sage.updatedAt ? ' (' + fmtDate(S.sage.updatedAt) + ')' : '') + '. Pipeline today is as of now, not month end.</p></div></div>';
+    '<p class="muted" style="margin:10px 0 0">Won, lost and deferred count the month the stage changed; pipeline counts enquiries in the month they were created. Estimated spend is the value the rep put on the account (annual, or first order for account managers); actual Sage spend is the account\'s net sales to date from the last Sage spend upload' + (S.sage && S.sage.updatedAt ? ' (' + fmtDate(S.sage.updatedAt) + ')' : '') + '. Pipeline today is as of now, not month end.</p></div></div>';
   var reps = repUsers();
   if (reps.length > 1) html += rpSection(null, mr, fyr);
   html += '<div class="rpgrid">' + reps.map(function(u){ return rpSection(u, mr, fyr); }).join('') + '</div>';
