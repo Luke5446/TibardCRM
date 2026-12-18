@@ -7,6 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#1F3864">
 <title>Tibard Sales Pipeline</title>
+<!-- Changelog: 2026-12-18 — Monthly report: tap a figure to list the opportunities behind it; win rate row removed; conversion shown for the year only, count first. -->
 <!-- Changelog: 2026-12-18 — Monthly report: pipeline (tenders) average value row; month strip shows pipeline count, value and average per month (FD request). -->
 <!-- Changelog: 2026-12-18 — Monthly report: won/pipeline month strip fits the card width (all 12 months print). -->
 <!-- Changelog: 2026-12-18 — Monthly report: Won rows labelled "estimated spend (rep's value)" and "actual Sage spend to date". -->
@@ -209,7 +210,7 @@ code{font-family:Consolas,monospace;font-size:12.5px;background:#eef1f6;padding:
 .tbl tr.tot td{font-weight:700;background:#f7f9fc;border-top:2px solid var(--line)}
 .tbl tr.dim td{color:#aab2bf}
 .tbl .cell{line-height:1.25}.tbl .cell b{display:block;color:var(--navy)}.tbl .cell small{color:var(--mut)}
-.rptbl{table-layout:fixed}.rptbl td:first-child{color:var(--txt)}.rptbl tr.rpgrp td{background:#eef2f8;font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--navy);font-weight:700;padding:6px 10px}.rptbl th{font-size:12px;color:var(--navy);font-weight:700;background:#e8ecf3;white-space:normal;line-height:1.2;vertical-align:bottom}.rptbl th.num{text-align:right}.rptbl th.num,.rptbl td.num{width:180px;min-width:0}.rpstrip th{color:var(--navy);font-weight:700}.rpstrip{table-layout:fixed;width:100%}.rpstrip td,.rpstrip th{padding:3px 2px;font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:clip}.rpstrip th:first-child,.rpstrip td:first-child{width:58px;text-align:left}.rpstrip th.num{text-align:right}.rpstrip small{color:var(--mut);font-size:9px}.rpstrip b{font-size:11px}.dimtxt{color:#aab2bf}
+.rptbl{table-layout:fixed}.rptbl td:first-child{color:var(--txt)}.rptbl tr.rpgrp td{background:#eef2f8;font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--navy);font-weight:700;padding:6px 10px}.rptbl th{font-size:12px;color:var(--navy);font-weight:700;background:#e8ecf3;white-space:normal;line-height:1.2;vertical-align:bottom}.rptbl th.num{text-align:right}.rptbl th.num,.rptbl td.num{width:180px;min-width:0}.rpstrip th{color:var(--navy);font-weight:700}.rpdrill{cursor:pointer;text-decoration:underline dotted #9aa8c0;text-underline-offset:3px}.rpdrill:hover{background:#f2f6fc;color:var(--navy)}@media print{.rpdrill{text-decoration:none}}.rpstrip{table-layout:fixed;width:100%}.rpstrip td,.rpstrip th{padding:3px 2px;font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:clip}.rpstrip th:first-child,.rpstrip td:first-child{width:58px;text-align:left}.rpstrip th.num{text-align:right}.rpstrip small{color:var(--mut);font-size:9px}.rpstrip b{font-size:11px}.dimtxt{color:#aab2bf}
 .rpgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}.rpgrid .card{margin-bottom:0}.rpgrid .rptbl th.num,.rpgrid .rptbl td.num{width:130px}@media(max-width:900px){.rpgrid{grid-template-columns:1fr}}
 @media print{header,nav.tabs,.fab,.banner,.noprint,#toast{display:none!important}body{background:#fff}main{max-width:none;padding:0}.card{box-shadow:none;border-color:#ccd}.rpsec{margin-bottom:8px;break-inside:avoid;page-break-inside:avoid}.rpgrid{grid-template-columns:1fr 1fr;gap:8px}.tbl{font-size:10px}.tbl td,.tbl th{padding:3px 6px}.rptbl th.num,.rptbl td.num{width:76px}.rptbl td:first-child{font-size:9.5px}.rphead .body{padding:6px 10px}.card h2{padding:7px 10px;font-size:12px}.rpstrip td,.rpstrip th{font-size:8.5px;padding:2px 1px}.rpstrip small{font-size:7.5px}.rpstrip b{font-size:9px}.card [style*='overflow-x']{overflow:visible!important}}
 .kpi.hold .v{color:#b7791f}.kpi.good .v{color:var(--green)}
@@ -1165,16 +1166,15 @@ function rpPct(n){ return n == null ? '—' : n + '%'; }
 function rpRows(){
   return [
     ['Business', null],
-    ['Pipeline (new enquiries / tenders)', function(s){ return s.newN + ' · ' + money(s.newV); }],
-    ['Pipeline · average value', function(s){ return s.newN ? money(s.newV / s.newN) : '—'; }],
-    ['Won · estimated spend (rep\'s value)', function(s){ return s.wonN + ' · ' + money(s.wonV); }],
-    ['Won · actual Sage spend to date', function(s){ return s.wonN ? money(s.wonActual) : '—'; }],
-    ['Lost', function(s){ return s.lostN + ' · ' + money(s.lostV); }],
-    ['Deferred (on hold)', function(s){ return String(s.holdN); }],
-    ['Reactivated', function(s){ return String(s.reactN); }],
-    ['Moved forward a stage', function(s){ return String(s.progN); }],
-    ['Win rate (won ÷ won + lost)', function(s){ return rpPct(s.winRate); }],
-    ['Conversion (pipeline added then won)', function(s){ return rpPct(s.leadConv) + (s.newN ? ' · ' + s.leadsWon + ' of ' + s.newN : ''); }],
+    ['Pipeline (new enquiries / tenders)', function(s){ return s.newN + ' · ' + money(s.newV); }, 'new'],
+    ['Pipeline · average value', function(s){ return s.newN ? money(s.newV / s.newN) : '—'; }, 'new'],
+    ['Won · estimated spend (rep\'s value)', function(s){ return s.wonN + ' · ' + money(s.wonV); }, 'won'],
+    ['Won · actual Sage spend to date (accounts won in the period)', function(s){ return s.wonN ? money(s.wonActual) : '—'; }, 'won'],
+    ['Lost', function(s){ return s.lostN + ' · ' + money(s.lostV); }, 'lost'],
+    ['Deferred (on hold)', function(s){ return String(s.holdN); }, 'hold'],
+    ['Reactivated', function(s){ return String(s.reactN); }, 'react'],
+    ['Moved forward a stage', function(s){ return String(s.progN); }, 'prog'],
+    ['Conversion (pipeline added in the year, since won)', function(s, isFy){ return !isFy ? '' : s.newN ? s.leadsWon + ' of ' + s.newN + ' · ' + rpPct(s.leadConv) : '—'; }, 'conv', 'fyOnly'],
     ['Activity', null],
     ['Calls', function(s){ return String(s.calls); }],
     ['Meetings', function(s){ return String(s.meetings); }],
@@ -1183,6 +1183,26 @@ function rpRows(){
     ['Emails', function(s){ return String(s.emails); }],
     ['All activity (incl. notes)', function(s){ return String(s.acts); }]
   ];
+}
+/* Drill-down: the opportunities behind a figure. kind = movement kind, or 'conv' for the leads created in the period. */
+function rpDrill(repKey, kind, from, to, label){
+  var rows = [];
+  if (kind === 'conv') {
+    bdOpps().forEach(function(x){
+      if (repKey && x.repKey !== repKey) return;
+      var created = ((x.events[0] && x.events[0].at) || x.o.createdAt || '').slice(0, 10);
+      if (!created || created < from || created > to) return;
+      rows.push({ x: x, at: created, note: x.o.stage });
+    });
+  } else {
+    bdMovements(from, to, repKey).forEach(function(m){ if (m.kind === kind) rows.push({ x: m.x, at: (m.at || '').slice(0, 10), note: kind === 'won' ? ('Sage spend ' + money(sageTotalFor(m.x.acc))) : kind === 'new' ? m.x.o.stage : (m.e.from ? m.e.from + ' → ' + m.e.to : m.e.to) }); });
+  }
+  rows.sort(bdSort(function(r){ return r.at; }, -1));
+  var total = rows.reduce(function(s, r){ return s + rpVal(r.x); }, 0);
+  var html = rows.length ? '<table class="tbl"><thead><tr><th>Date</th>' + (repKey ? '' : '<th>Rep</th>') + '<th>Company</th><th class="num">Value</th><th>Now / note</th></tr></thead><tbody>' +
+    rows.map(function(r){ return '<tr onclick="closeSheet();openOpp(\'' + r.x.repKey + '\',\'' + r.x.o.id + '\')"><td>' + fmtDate(r.at) + '</td>' + (repKey ? '' : '<td>' + h(bdFirst(r.x.rep)) + '</td>') + '<td><div class="cell"><b>' + h(r.x.acc.name) + '</b><small>' + h(r.x.o.title || '') + (r.x.acc.sageCode ? ' · ' + h(r.x.acc.sageCode) : '') + '</small></div></td><td class="num">' + money(rpVal(r.x)) + '</td><td>' + h(r.note) + '</td></tr>'; }).join('') +
+    '<tr class="tot"><td colspan="' + (repKey ? 2 : 3) + '">' + rows.length + ' total</td><td class="num">' + money(total) + '</td><td></td></tr></tbody></table>' : '<div class="empty">Nothing in this period.</div>';
+  openSheet(h((repKey ? bdFirst(userByKey(repKey)) : 'Team') + ' · ' + label), html + '<p class="muted" style="margin:10px 0 0;font-size:12px">' + fmtDate(from) + ' to ' + fmtDate(to) + ' · tap a row to open the opportunity.</p>');
 }
 function rpNowRows(){
   return [
@@ -1211,7 +1231,8 @@ function rpSection(u, mr, fyr){
   var html = '<div class="card rpsec' + (u ? '' : ' rpteam') + '"><h2>' + h(name) + ' <span class="r">' + h(sub) + '</span></h2><div style="overflow-x:auto"><table class="tbl plain rptbl"><thead><tr><th></th><th class="num">' + h(mr.label) + (mr.partial ? '<br>(to date)' : '') + '</th><th class="num">FY ' + h(fyr.fy) + '<br>' + (fyr.full ? 'full year' : 'to date') + '</th></tr></thead><tbody>';
   rpRows().forEach(function(r){
     if (!r[1]) { html += '<tr class="rpgrp"><td colspan="3">' + h(r[0]) + '</td></tr>'; return; }
-    html += '<tr><td>' + h(r[0]) + '</td><td class="num">' + h(r[1](a)) + '</td><td class="num">' + h(r[1](b)) + '</td></tr>';
+    var dr = function(rng, val){ if (val === '') return '<td class="num"></td>'; return r[2] ? '<td class="num rpdrill" onclick="rpDrill(\'' + repKey + '\',\'' + r[2] + '\',\'' + rng.from + '\',\'' + rng.to + '\',\'' + h(r[0]).replace(/&#39;/g, '\\\'') + ' · ' + h(rng.label) + '\')" title="Show the detail">' + h(val) + '</td>' : '<td class="num">' + h(val) + '</td>'; };
+    html += '<tr><td>' + h(r[0]) + '</td>' + dr(mr, r[1](a, false)) + dr(fyr, r[1](b, true)) + '</tr>';
   });
   html += '<tr class="rpgrp"><td colspan="3">Pipeline today</td></tr>';
   rpNowRows().forEach(function(r){ html += '<tr><td>' + h(r[0]) + '</td><td class="num">' + h(r[1](a)) + '</td><td class="num"></td></tr>'; });
@@ -1231,7 +1252,7 @@ function renderReport(){
     '<button class="btn btn-sm btn-navy" onclick="window.print()">Print / PDF</button></div>';
   html += '<div class="card rphead"><div class="body"><div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap"><img src="' + TIBARD_LOGO + '" alt="Tibard" style="height:34px">' +
     '<div><div style="font-size:18px;font-weight:700;color:var(--navy)">Sales report · ' + h(mr.label) + '</div><div class="muted">' + h(fyr.label) + ' · ' + fmtDate(fyr.from) + ' to ' + fmtDate(fyr.to) + ' · printed ' + fmtDate(today()) + (mr.partial ? ' · month still in progress' : '') + '</div></div></div>' +
-    '<p class="muted" style="margin:10px 0 0">Won, lost and deferred count the month the stage changed; pipeline counts enquiries in the month they were created. Estimated spend is the value the rep put on the account (annual, or first order for account managers); actual Sage spend is the account\'s net sales to date from the last Sage spend upload' + (S.sage && S.sage.updatedAt ? ' (' + fmtDate(S.sage.updatedAt) + ')' : '') + '. Pipeline today is as of now, not month end.</p></div></div>';
+    '<p class="muted" style="margin:10px 0 0">Won, lost and deferred count the month the stage changed; pipeline counts enquiries in the month they were created. Estimated spend is the value the rep put on the account (annual, or first order for account managers); actual Sage spend is the account\'s net sales to date from the last Sage spend upload' + (S.sage && S.sage.updatedAt ? ' (' + fmtDate(S.sage.updatedAt) + ')' : '') + '. Pipeline today is as of now, not month end. Tap a figure to see the opportunities behind it.</p></div></div>';
   var reps = repUsers();
   if (reps.length > 1) html += rpSection(null, mr, fyr);
   html += '<div class="rpgrid">' + reps.map(function(u){ return rpSection(u, mr, fyr); }).join('') + '</div>';
@@ -1246,7 +1267,7 @@ function rpCopy(){
     var repKey = u ? u.key : '', a = rpStats(mr.from, mr.to, repKey), b = rpStats(fyr.from, fyr.to, repKey);
     out.push((u ? u.name + ' (' + basisLabel(repKey) + ' value)' : 'TEAM').toUpperCase());
     out.push('  ' + mr.label + ' | ' + fyr.label);
-    rpRows().forEach(function(r){ if (!r[1]) { out.push('  ' + r[0]); return; } out.push('    ' + r[0] + ': ' + r[1](a) + ' | ' + r[1](b)); });
+    rpRows().forEach(function(r){ if (!r[1]) { out.push('  ' + r[0]); return; } out.push('    ' + r[0] + ': ' + (r[1](a, false) || '-') + ' | ' + r[1](b, true)); });
     out.push('  Pipeline today'); rpNowRows().forEach(function(r){ out.push('    ' + r[0] + ': ' + r[1](a)); });
     out.push('');
   });
