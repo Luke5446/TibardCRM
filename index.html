@@ -7,6 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#1F3864">
 <title>Tibard Sales Pipeline</title>
+<!-- Changelog: 2026-12-21 — Sales Board and monthly report: an enquiry that is Won now no longer shows its earlier Lost (or Inactive) move in the movements list, lost counts or "Why lost" card. -->
 <!-- Changelog: 2026-12-21 — Inactive stage: an enquiry whose company has a Sage account with no spend in the Sage file is "Inactive" (account open, never ordered), not Lost. The Sage check moves such Lost enquiries to Inactive automatically; it can also be picked by hand. Inactive is a closed stage: not in the open pipeline, not counted as lost in KPIs, Sales Board or the monthly report (own movement kind and report row). Added to the stage list automatically if config.json lacks it. -->
 <!-- Changelog: 2026-12-21 — Account handover rule: a Sage account stays with the rep who won it for 6 months from the Sage opened date, then passes to the National Account Manager (Di). "Already a Sage customer" now only applies when the account opened more than 6 months before the enquiry (enquiries logged within 6 months of opening are the rep's own new business and are un-flagged); badges show "Hands over to Di on…" / "Di's account since…"; KPIs tab lists upcoming and recent handovers. config.json: handoverMonths (6), handoverTo (user key). -->
 <!-- Changelog: 2026-12-18 — Already a Sage customer: when the Sage account opened before the enquiry, the enquiry is flagged (orange badge, timeline note) and set to Existing account; stage untouched. Monthly report leaves those out of pipeline/won/lost/conversion for new-business reps and lists them on their own row; account managers and the MD count both (per-user override in Settings → Users). -->
@@ -942,6 +943,8 @@ function bdMovements(from, to, repKey){
       else if (bdStageIdx(e.to) > bdStageIdx(e.from)) kind = 'prog';
       else kind = 'back';
       if (kind === 'new' && x.events.length === 1 && CLOSED_STAGES.indexOf(e.to) >= 0) kind = e.to === 'Won' ? 'won' : e.to === 'Lost' ? 'lost' : 'inactive';
+      /* An enquiry that is Won now was not lost: its earlier Lost / Inactive moves drop out of the history (Luke, 21 Dec 2026). */
+      if ((kind === 'lost' || kind === 'inactive') && x.o.stage === 'Won') return;
       rows.push({ x: x, e: e, kind: kind, at: e.at });
     });
   });
